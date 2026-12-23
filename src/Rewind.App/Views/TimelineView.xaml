@@ -15,7 +15,7 @@
             </StackPanel>
         </ContentControl>
 
-        <DockPanel Margin="24,16,24,16">
+        <DockPanel Margin="24,4,24,16">
         <!-- Header -->
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
             <theme:PixelText Text="{Binding LastBackupText}" CellSize="3"/>

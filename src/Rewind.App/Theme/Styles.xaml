@@ -120,11 +120,13 @@
 
     <!-- A full-height cell of the top bar. -->
     <Style x:Key="Cell" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Padding" Value="26,0"/>
+        <Setter Property="Padding" Value="18,0"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Margin" Value="8,0,0,0"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{StaticResource Hairline}" BorderThickness="1,0,0,0">
+                    <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="#66F4F4F5" BorderThickness="1">
                         <Grid>
                             <ContentPresenter x:Name="Words" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"
                                               TextElement.Foreground="{TemplateBinding Foreground}" ContentTemplate="{StaticResource CapsLabel}"/>
@@ -155,7 +157,7 @@
     <!-- Two left-pointing triangles in two-unit cells. -->
     <Geometry x:Key="Mark">M0,8 H2 V6 H4 V4 H6 V2 H8 V0 H10 V8 H12 V6 H14 V4 H16 V2 H18 V0 H20 V18 H18 V16 H16 V14 H14 V12 H12 V10 H10 V18 H8 V16 H6 V14 H4 V12 H2 V10 H0 Z</Geometry>
 
-    <!-- The bar across the top of every page: the mark, then the page's own actions. -->
+    <!-- The top of every page: the mark and the page's own actions, straight on the background. -->
     <Style x:Key="TopBar" TargetType="ContentControl">
         <Setter Property="Focusable" Value="False"/>
         <Setter Property="IsTabStop" Value="False"/>
@@ -163,17 +165,37 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContentControl">
-                    <Border Background="{StaticResource Ground}" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Left" Width="64" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,1,0">
-                                <Canvas Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.EdgeMode="Aliased">
-                                    <Path Canvas.Top="2" Fill="{StaticResource Violet}" Data="{StaticResource Mark}"/>
-                                    <Path Fill="{StaticResource Ink}" Data="{StaticResource Mark}"/>
-                                </Canvas>
-                            </Border>
-                            <ContentPresenter HorizontalAlignment="Right"/>
-                        </DockPanel>
+                    <!-- The room on the right is for the window's own three buttons. -->
+                    <DockPanel Margin="24,0,150,0">
+                        <Canvas DockPanel.Dock="Left" Width="20" Height="20" VerticalAlignment="Center" RenderOptions.EdgeMode="Aliased">
+                            <Path Canvas.Top="2" Fill="{StaticResource Violet}" Data="{StaticResource Mark}"/>
+                            <Path Fill="{StaticResource Ink}" Data="{StaticResource Mark}"/>
+                        </Canvas>
+                        <ContentPresenter HorizontalAlignment="Right" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"/>
+                    </DockPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Minimise, maximise and close -->
+    <Style x:Key="WindowButton" TargetType="Button">
+        <Setter Property="Width" Value="44"/>
+        <Setter Property="Height" Value="56"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="Transparent">
+                        <Path x:Name="Sign" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Stroke="{StaticResource QuietInk}"
+                              StrokeThickness="1" Width="11" Height="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Sign" Property="Stroke" Value="{StaticResource Violet}"/>
+                            <Setter TargetName="Sign" Property="StrokeThickness" Value="2"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

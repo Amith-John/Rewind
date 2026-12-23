@@ -15,6 +15,23 @@ public partial class MainWindow : Window
         _main = main;
         DataContext = main;
         InitializeComponent();
+        StateChanged += (_, _) => FitToState();
+    }
+
+    private void OnMinimise(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void OnMaximise(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    private void OnClose(object sender, RoutedEventArgs e) => Close();
+
+    private void FitToState()
+    {
+        // A maximised window without a title bar hangs over the screen's edges, so its contents are moved in.
+        var full = WindowState == WindowState.Maximized;
+        Root.Margin = new Thickness(full ? 8 : 0);
+        MaximiseButton.Tag = full ? "M2,2 V0 H10 V8 H8 M0,2 H8 V10 H0 Z" : "M0,0 H10 V10 H0 Z";
+        var name = full ? "Restore window size" : "Maximise";
+        MaximiseButton.ToolTip = name;
+        System.Windows.Automation.AutomationProperties.SetName(MaximiseButton, name);
     }
 
     internal void Travel(bool forward) => Sky.Travel(forward);

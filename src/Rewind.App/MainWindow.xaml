@@ -7,6 +7,10 @@
         Title="Rewind" Width="1100" Height="760" MinWidth="960" MinHeight="640"
         Icon="Assets/rewind.ico" WindowStartupLocation="CenterScreen"
         FontFamily="{StaticResource Mono}" FontSize="13" Background="#0A0A0B" UseLayoutRounding="True">
+    <!-- No Windows title bar: the page reaches the top edge, and its empty top strip moves the window. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="48" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:WelcomeViewModel}"><views:WelcomeView/></DataTemplate>
         <DataTemplate DataType="{x:Type vm:SetupViewModel}"><views:SetupView/></DataTemplate>
@@ -14,8 +18,14 @@
         <DataTemplate DataType="{x:Type vm:RestoreViewModel}"><views:RestoreView/></DataTemplate>
         <DataTemplate DataType="{x:Type vm:ReportViewModel}"><views:ReportView/></DataTemplate>
     </Window.Resources>
-    <Grid TextElement.Foreground="{StaticResource Ink}">
+    <Grid x:Name="Root" Background="{StaticResource Ground}" TextElement.Foreground="{StaticResource Ink}">
         <theme:TimeRings x:Name="Sky"/>
         <ContentControl Content="{Binding Current}" Focusable="False"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" WindowChrome.IsHitTestVisibleInChrome="True">
+            <Button Style="{StaticResource WindowButton}" Click="OnMinimise" Tag="M0,5 H10" AutomationProperties.Name="Minimise" ToolTip="Minimise"/>
+            <Button x:Name="MaximiseButton" Style="{StaticResource WindowButton}" Click="OnMaximise" Tag="M0,0 H10 V10 H0 Z"
+                    AutomationProperties.Name="Maximise" ToolTip="Maximise"/>
+            <Button Style="{StaticResource WindowButton}" Click="OnClose" Tag="M0,0 L10,10 M10,0 L0,10" AutomationProperties.Name="Close" ToolTip="Close"/>
+        </StackPanel>
     </Grid>
 </Window>
