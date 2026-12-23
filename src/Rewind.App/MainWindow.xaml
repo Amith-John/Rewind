@@ -1,0 +1,21 @@
+<Window x:Class="Rewind.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:Rewind.App.ViewModels"
+        xmlns:theme="clr-namespace:Rewind.App.Theme"
+        xmlns:views="clr-namespace:Rewind.App.Views"
+        Title="Rewind" Width="1100" Height="760" MinWidth="960" MinHeight="640"
+        Icon="Assets/rewind.ico" WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14" UseLayoutRounding="True">
+    <Window.Resources>
+        <DataTemplate DataType="{x:Type vm:WelcomeViewModel}"><views:WelcomeView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:SetupViewModel}"><views:SetupView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:TimelineViewModel}"><views:TimelineView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:RestoreViewModel}"><views:RestoreView/></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:ReportViewModel}"><views:ReportView/></DataTemplate>
+    </Window.Resources>
+    <Grid TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+        <theme:SpaceBackdrop x:Name="Sky"/>
+        <ContentControl Content="{Binding Current}" Focusable="False"/>
+    </Grid>
+</Window>

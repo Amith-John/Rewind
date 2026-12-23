@@ -1,0 +1,22 @@
+Name                                                         Id                                                                                   Version            Available         Source
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+Adobe Acrobat                                                MSIX\AdobeAcrobatDCCoreApp_26.1.0.0_x64__33qsgwvbcw8mw                               26.1.0.0                             
+Adobe Acrobat (64-bit)                                       Adobe.Acrobat.Pro                                                                    26.003.22210                         winget
+Paint Launcher                                               ARP\User\X64\PaintLauncher                                                           0.1.39                               
+AV1 Video Extension                                          MSIX\Microsoft.AV1VideoExtension_2.0.35.0_x64__8wekyb3d8bbwe                         2.0.35.0                             
+Claude                                                       Anthropic.Claude                                                                     19.56994.1.0                         winget
+Codex Primary Runtime                                        MSIX\OpenAI.CodexPrimaryRuntime.v26-1215-108-0_26.1215.108.0_x64__3k8sg7r9htsxt      26.1215.108.0                        
+Codex Primary Runtime                                        MSIX\OpenAI.CodexPrimaryRuntime.v26-1218-836-0_26.1218.836.0_x64__3k8sg7r9htsxt      26.1218.836.0                        
+Codex Primary Runtime                                        MSIX\OpenAI.CodexPrimaryRuntime.v26-1221-1159-0_26.1221.1159.0_x64__3k8sg7r9htsxt    26.1221.1159.0                       
+Discord                                                      Discord.Discord                                                                      1.0.9275                             winget
+EA SPORTS FCTM 26                                            ARP\Machine\X64\Steam App 3405690                                                    Unknown                              
+Everything 1.4.1.1032 (x64)                                  voidtools.Everything                                                                 1.4.1.1032                           winget
+Microsoft Visual C++ 2015 UWP Desktop Runtime Package        Microsoft.VCLibs.Desktop.14                                                          14.0.33728.0                         winget
+Microsoft Visual C++ 2015 UWP Desktop Runtime Package        Microsoft.VCLibs.Desktop.14                                                          14.0.33728.0                         winget
+Microsoft Windows Desktop Runtime - 8.0.34 (x64)             Microsoft.DotNet.DesktopRuntime.8                                                    8.0.34                               winget
+MSI Afterburner 4.6.6                                        Guru3D.Afterburner                                                                   4.6.6                                winget
+Node.js                                                      OpenJS.NodeJS.LTS                                                                    26.14.0            26.15.1           winget
+NVIDIA Graphics Driver 621.47                                ARP\Machine\X64\{B2FE1952-0186-46C3-BAEC-A80AA35AC5B8}_Display.Driver                621.47                               
+osu!(lazer)                                                  ppy.osu                                                                              2026.1117.0        2026.1215.0-lazer winget
+Wallpaper Engine                                             ARP\Machine\X64\Steam App 431960                                                     Unknown                              
+WhatsApp                                                     9NKSQGP7F2NH                                                                         2.2649.103.0                         msstore

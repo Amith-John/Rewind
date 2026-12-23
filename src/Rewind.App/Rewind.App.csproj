@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Rewind.Core\Rewind.Core.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>Rewind</AssemblyName>
+    <RootNamespace>Rewind.App</RootNamespace>
+    <ApplicationIcon>Assets\rewind.ico</ApplicationIcon>
+    <ApplicationManifest>app.debug.manifest</ApplicationManifest>
+    <ApplicationManifest Condition="'$(Configuration)' == 'Release'">app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\rewind.ico;Assets\rewind.png" />
+    <InternalsVisibleTo Include="Rewind.App.Tests" />
+  </ItemGroup>
+
+</Project>
