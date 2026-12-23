@@ -9,7 +9,7 @@ namespace Rewind.App.Views;
 public partial class TimelineView : UserControl
 {
     private const int MostBehind = 5;
-    private const double Room = 76;
+    private const double Room = 84;
     private int _shown = -1;
 
     public TimelineView() => InitializeComponent();
@@ -48,17 +48,25 @@ public partial class TimelineView : UserControl
             var title = new TextBlock
             {
                 // Beyond the third there is no room for a readable date.
-                Text = step <= 3 && Ruler.Items[older - step] is DateEntry entry ? entry.Label : "", FontSize = 11.5,
-                Foreground = new SolidColorBrush(Color.FromRgb(0xD5, 0xDA, 0xF2)),
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 0, 0),
+                Text = step <= 3 && Ruler.Items[older - step] is DateEntry entry ? entry.Label : "", FontSize = step < 3 ? 11.5 : 10.5,
+                Foreground = Faded(0xB2, 0xB1, 0xBA, 1 - (step - 1) * 0.11),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
             };
+            // The windows stay solid, so lines don't show through; their edges fade with distance instead.
             Distance.Children.Add(new Border
             {
-                Style = (Style)FindResource("SpaceWindow"), Child = title, Opacity = 0.88 - step * 0.13,
+                Style = (Style)FindResource("TimeWindow"), Child = title, BorderBrush = Faded(0x6E, 0x6E, 0x78, 1 - (step - 1) * 0.17),
                 Margin = new Thickness(0, Room - Offset(step), 0, 0),
                 RenderTransformOrigin = new Point(0.5, 0), RenderTransform = new ScaleTransform(scale, scale),
             });
         }
+    }
+
+    /// <summary>A colour mixed into the background, as far as <paramref name="amount"/> leaves it.</summary>
+    private static SolidColorBrush Faded(byte r, byte g, byte b, double amount)
+    {
+        byte Mix(byte colour, byte ground) => (byte)(ground + (colour - ground) * amount);
+        return new SolidColorBrush(Color.FromRgb(Mix(r, 0x0A), Mix(g, 0x0A), Mix(b, 0x0B)));
     }
 
     // Each window peeks out a little less than the one in front of it, as things do when they are further away.

@@ -1,23 +1,26 @@
 <UserControl x:Class="Rewind.App.Views.TimelineView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:theme="clr-namespace:Rewind.App.Theme"
              Focusable="False">
-    <DockPanel Margin="24,20,24,20">
-        <!-- Header -->
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Content="Set up backups" Command="{Binding SetUpCommand}" Margin="0,0,8,0"
+    <DockPanel>
+        <ContentControl DockPanel.Dock="Top" Style="{StaticResource TopBar}">
+            <StackPanel Orientation="Horizontal">
+                <Button Content="Set up backups" Command="{Binding SetUpCommand}" Style="{StaticResource Cell}"
                         Visibility="{Binding IsRestoreOnly, Converter={StaticResource Show}}"/>
-                <Button Content="Settings" Command="{Binding SettingsCommand}" Margin="0,0,8,0" MinWidth="96"
+                <Button Content="Settings" Command="{Binding SettingsCommand}" Style="{StaticResource Cell}"
                         Visibility="{Binding CanShowBackUp, Converter={StaticResource Show}}"/>
-                <Button Content="Back up now" Command="{Binding BackUpCommand}" Style="{StaticResource Primary}"
+                <Button Content="Back up now" Command="{Binding BackUpCommand}" Style="{StaticResource MainCell}"
                         Visibility="{Binding CanShowBackUp, Converter={StaticResource Show}}"/>
             </StackPanel>
-            <StackPanel>
-                <TextBlock Text="{Binding LastBackupText}" Style="{StaticResource Heading}"/>
-                <TextBlock Text="{Binding DriveText}" Style="{StaticResource Quiet}"/>
-            </StackPanel>
-        </DockPanel>
+        </ContentControl>
+
+        <DockPanel Margin="24,16,24,16">
+        <!-- Header -->
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+            <theme:PixelText Text="{Binding LastBackupText}" CellSize="3"/>
+            <TextBlock Text="{Binding DriveText}" Style="{StaticResource Quiet}" Margin="0,8,0,0"/>
+        </StackPanel>
 
         <!-- Things to tell the person -->
         <StackPanel DockPanel.Dock="Top">
@@ -39,7 +42,7 @@
                             <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText, Mode=OneWay}" Style="{StaticResource Subheading}"/>
                             <TextBlock Text="Backing up" Style="{StaticResource Subheading}"/>
                         </DockPanel>
-                        <ProgressBar Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate}" Height="6" Margin="0,8"
+                        <ProgressBar Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate}" Margin="0,10"
                                      AutomationProperties.Name="Backup progress"/>
                         <TextBlock Text="{Binding CurrentItem}" Style="{StaticResource Quiet}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
@@ -47,7 +50,7 @@
             </Border>
             <Border Style="{StaticResource Card}" Padding="16,10" Margin="0,0,0,12" Visibility="{Binding IsCopying, Converter={StaticResource Show}}">
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}"/>
+                    <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}" Margin="16,0,0,0"/>
                     <TextBlock Text="{Binding CurrentItem}" Style="{StaticResource Body}" VerticalAlignment="Center"/>
                 </DockPanel>
             </Border>
@@ -74,13 +77,13 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition/>
                     <ColumnDefinition Width="76"/>
-                    <ColumnDefinition Width="168"/>
+                    <ColumnDefinition Width="184"/>
                 </Grid.ColumnDefinitions>
 
                 <!-- Older backups, fading into the distance -->
                 <Grid x:Name="Distance" Margin="0,0,0,8" IsHitTestVisible="False"/>
 
-                <Border x:Name="Front" Style="{StaticResource SpaceWindow}" Margin="0,76,0,0" RenderTransformOrigin="0.5,0">
+                <Border x:Name="Front" Style="{StaticResource TimeWindow}" Background="{StaticResource Panel}" Margin="0,84,0,0" RenderTransformOrigin="0.5,0">
                     <Border.RenderTransform>
                         <TransformGroup>
                             <ScaleTransform x:Name="FrontScale"/>
@@ -88,14 +91,14 @@
                         </TransformGroup>
                     </Border.RenderTransform>
                   <DockPanel>
-                    <Border DockPanel.Dock="Top" Style="{StaticResource SpaceTitleBar}">
-                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="14" Foreground="#F2F4FF">
-                            <Run Text="{Binding SelectedDate.Label, Mode=OneWay}" FontWeight="SemiBold"/><Run Text="  "/><Run Text="{Binding SelectedDate.Ago, Mode=OneWay}" Foreground="#B9BFDC"/>
+                    <Border DockPanel.Dock="Top" Height="34" Background="{StaticResource Ground}" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1">
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10,0" TextTrimming="CharacterEllipsis">
+                            <Run Text="{Binding SelectedDate.Label, Mode=OneWay}" FontWeight="Bold"/><Run Text="  "/><Run Text="{Binding SelectedDate.Ago, Mode=OneWay}" Foreground="{StaticResource QuietInk}"/>
                         </TextBlock>
                     </Border>
-                    <Grid Margin="8" Visibility="{Binding HasDetails, Converter={StaticResource Show}}">
-                        <TabControl SelectedIndex="{Binding SelectedTab}" AutomationProperties.Name="What this backup holds">
-                            <TabItem Header="Apps">
+                    <Grid Visibility="{Binding HasDetails, Converter={StaticResource Show}}">
+                        <TabControl SelectedIndex="{Binding SelectedTab}" Tag="{Binding DetailsTitle, Mode=OneWay}" AutomationProperties.Name="What this backup holds">
+                            <TabItem Header="Apps" Tag="01">
                                 <ListBox ItemsSource="{Binding Apps}" BorderThickness="0" Background="Transparent"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Apps"
                                          KeyboardNavigation.TabNavigation="Continue">
@@ -118,18 +121,19 @@
                                                       HorizontalContentAlignment="Stretch" Margin="4,3">
                                                 <Grid ToolTip="{Binding Hint}">
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="230"/>
+                                                        <ColumnDefinition Width="220"/>
                                                         <ColumnDefinition Width="*"/>
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="{Binding Name}" Style="{StaticResource Body}"/>
-                                                    <TextBlock Grid.Column="1" Text="{Binding Action}" Style="{StaticResource Quiet}" Margin="12,0,0,0"/>
+                                                    <TextBlock Text="{Binding Name}" Style="{StaticResource Body}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Action}" Style="{StaticResource Quiet}" Margin="12,0,0,0"
+                                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
                                                 </Grid>
                                             </CheckBox>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
                             </TabItem>
-                            <TabItem Header="Files">
+                            <TabItem Header="Files" Tag="02">
                                 <DockPanel>
                                     <DockPanel DockPanel.Dock="Bottom" Margin="4,8,4,4">
                                         <Button DockPanel.Dock="Right" Content="Copy to..." Command="{Binding CopyCommand}"/>
@@ -158,7 +162,7 @@
                                     </TreeView>
                                 </DockPanel>
                             </TabItem>
-                            <TabItem Header="Windows settings">
+                            <TabItem Header="Windows settings" Tag="03">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                                     <ItemsControl ItemsSource="{Binding Preferences}" Focusable="False" Margin="4">
                                         <ItemsControl.ItemTemplate>
@@ -172,7 +176,7 @@
                         </TabControl>
 
                         <!-- Files that were left out of this backup -->
-                        <Border Background="#171A2E" CornerRadius="6" Padding="12"
+                        <Border Background="{StaticResource Panel}" Padding="12"
                                 Visibility="{Binding ShowSkipped, Converter={StaticResource Show}}">
                             <DockPanel>
                                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
@@ -184,7 +188,8 @@
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <StackPanel Margin="0,2">
-                                                <TextBlock Text="{Binding Path}" Style="{StaticResource Body}"/>
+                                                <TextBlock Text="{Binding Path}" Style="{StaticResource Body}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding Path}"/>
                                                 <TextBlock Text="{Binding Reason}" Style="{StaticResource Quiet}"/>
                                             </StackPanel>
                                         </DataTemplate>
@@ -198,9 +203,9 @@
 
                 <!-- Step through time -->
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <Button Command="{Binding OlderCommand}" Style="{StaticResource TimeArrow}" Tag="M 4,26 L 22,6 L 40,26 L 22,20 Z"
+                    <Button Command="{Binding OlderCommand}" Style="{StaticResource TimeArrow}" Tag="M18,0 H24 V6 H30 V12 H36 V18 H42 V24 H33 V18 H27 V12 H15 V18 H9 V24 H0 V18 H6 V12 H12 V6 H18 Z"
                             ToolTip="Older backup" AutomationProperties.Name="Older backup"/>
-                    <Button Command="{Binding NewerCommand}" Style="{StaticResource TimeArrow}" Tag="M 4,6 L 22,26 L 40,6 L 22,12 Z" Margin="0,18,0,0"
+                    <Button Command="{Binding NewerCommand}" Style="{StaticResource TimeArrow}" Tag="M18,24 H24 V18 H30 V12 H36 V6 H42 V0 H33 V6 H27 V12 H15 V6 H9 V0 H0 V6 H6 V12 H12 V18 H18 Z" Margin="0,18,0,0"
                             ToolTip="Newer backup" AutomationProperties.Name="Newer backup"/>
                 </StackPanel>
 
@@ -211,5 +216,6 @@
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Backup dates, newest last"/>
             </Grid>
         </Grid>
+        </DockPanel>
     </DockPanel>
 </UserControl>

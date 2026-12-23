@@ -2,7 +2,7 @@
 
 A Time Machine-style backup app for Windows. It keeps dated copies of your apps, settings and files on an external drive, and brings them back after a fresh Windows install.
 
-![Rewind showing a stack of backups in space, with dates down the right side](docs/images/timeline.png)
+![Rewind showing a stack of dated backups, with a ruler of dates down the right side](docs/images/timeline.png)
 
 The picture shows made-up demo data.
 
