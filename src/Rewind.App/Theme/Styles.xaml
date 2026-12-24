@@ -321,7 +321,91 @@
         </Setter>
     </Style>
 
+    <!-- Right-click menus. A menu with words as its Tag shows them as a heading. -->
+    <Style TargetType="ContextMenu">
+        <Setter Property="FontFamily" Value="{StaticResource Mono}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <!-- A centred text box would otherwise centre the words of its menu. -->
+        <Setter Property="TextBlock.TextAlignment" Value="Left"/>
+        <Setter Property="HasDropShadow" Value="False"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Background="{StaticResource Ground}" BorderBrush="{StaticResource Outline}" BorderThickness="1" MinWidth="220">
+                        <StackPanel>
+                            <StackPanel x:Name="Head">
+                                <theme:PixelText Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" CellSize="2" Margin="14,10,14,8"/>
+                                <Border Height="1" Background="{StaticResource Hairline}"/>
+                            </StackPanel>
+                            <StackPanel IsItemsHost="True" Margin="0,4" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Tag" Value="{x:Null}">
+                            <Setter TargetName="Head" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="Face" Height="32" Padding="14,0" Background="Transparent">
+                        <DockPanel>
+                            <TextBlock x:Name="Keys" DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Foreground="{StaticResource QuietInk}"
+                                       Margin="24,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="Words" Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Caps}}"
+                                       Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsHighlighted" Value="True"/>
+                                <Condition Property="IsEnabled" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Face" Property="Background" Value="{StaticResource Violet}"/>
+                            <Setter TargetName="Words" Property="Foreground" Value="{StaticResource Ground}"/>
+                            <Setter TargetName="Keys" Property="Foreground" Value="{StaticResource Ground}"/>
+                        </MultiTrigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Separator">
+                    <Border Height="1" Margin="0,4" Background="{StaticResource Hairline}"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- The menu of a text field. WPF's own does not take the look above. Each choice acts on the field it was opened on. -->
+    <ContextMenu x:Key="EditMenu">
+        <MenuItem Command="ApplicationCommands.Cut" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+        <MenuItem Command="ApplicationCommands.Copy" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+        <MenuItem Command="ApplicationCommands.Paste" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+    </ContextMenu>
+
     <Style TargetType="TextBox">
+        <Setter Property="ContextMenu" Value="{StaticResource EditMenu}"/>
         <Setter Property="Foreground" Value="{StaticResource Ink}"/>
         <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
         <Setter Property="SelectionBrush" Value="{StaticResource Violet}"/>
@@ -342,6 +426,7 @@
         </Setter>
     </Style>
     <Style TargetType="PasswordBox">
+        <Setter Property="ContextMenu" Value="{StaticResource EditMenu}"/>
         <Setter Property="Foreground" Value="{StaticResource Ink}"/>
         <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
         <Setter Property="SelectionBrush" Value="{StaticResource Violet}"/>

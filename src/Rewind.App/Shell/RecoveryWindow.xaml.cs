@@ -11,6 +11,7 @@ internal partial class RecoveryWindow : Window
 {
     public RecoveryWindow(string key)
     {
+        TitleMenu.Attach(this);
         InitializeComponent();
         Key.Text = key;
     }

@@ -17,7 +17,7 @@ internal sealed class Background : IDisposable
     private readonly RewindOptions _options;
     private readonly RewindService _service;
     private readonly Forms.NotifyIcon _icon;
-    private readonly Forms.ToolStripItem _backUp, _stopBackup;
+    private readonly TrayMenu _menu;
     private readonly CancellationTokenSource _close = new();
     private CancellationTokenSource? _backup;
     private TaskCompletionSource _wake = new();
@@ -39,20 +39,18 @@ internal sealed class Background : IDisposable
         _options = options;
         _service = new RewindService(options);
         using var picture = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/rewind.ico")).Stream;
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open Rewind", null, (_, _) => OpenWindow());
-        _backUp = menu.Items.Add("Back up now", null, (_, _) => Ask());
-        _stopBackup = menu.Items.Add("Stop this backup", null, (_, _) => _backup?.Cancel());
-        _stopBackup.Visible = false;
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Quit until next sign-in", null, (_, _) =>
+        _menu = new TrayMenu(OpenWindow, Ask, () => _backup?.Cancel(), () =>
         {
             QuitMark.Set(_options);
             _backup?.Cancel();
             Close();
         });
-        _icon = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(picture, Forms.SystemInformation.SmallIconSize), Text = "Rewind", ContextMenuStrip = menu, Visible = true };
-        _icon.MouseClick += (_, click) => { if (click.Button == Forms.MouseButtons.Left) OpenWindow(); };
+        _icon = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(picture, Forms.SystemInformation.SmallIconSize), Text = "Rewind", Visible = true };
+        _icon.MouseClick += (_, click) =>
+        {
+            if (click.Button == Forms.MouseButtons.Left) OpenWindow();
+            if (click.Button == Forms.MouseButtons.Right) _menu.Open(new Point(Forms.Cursor.Position.X, Forms.Cursor.Position.Y));
+        };
     }
 
     private void Close()
@@ -104,7 +102,7 @@ internal sealed class Background : IDisposable
     private async Task<bool> BackUpAsync(bool askedFor)
     {
         using var backup = _backup = new CancellationTokenSource();
-        (_backUp.Enabled, _stopBackup.Visible) = (false, true);
+        _menu.Busy = true;
         try
         {
             var progress = new Progress<BackupProgress>(Show);
@@ -128,7 +126,7 @@ internal sealed class Background : IDisposable
         finally
         {
             _backup = null;
-            (_backUp.Enabled, _stopBackup.Visible) = (true, false);
+            _menu.Busy = false;
             _icon.Text = "Rewind";
         }
     }
@@ -159,6 +157,7 @@ internal sealed class Background : IDisposable
 
     public void Dispose()
     {
+        _menu.Close();
         _icon.Visible = false;
         _icon.Dispose();
     }

@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     {
         _main = main;
         DataContext = main;
+        TitleMenu.Attach(this);
         InitializeComponent();
         StateChanged += (_, _) => FitToState();
     }

@@ -7,6 +7,7 @@ internal partial class ConfirmWindow : Window
 {
     public ConfirmWindow(string title, string message, string yes)
     {
+        TitleMenu.Attach(this);
         InitializeComponent();
         Title = title;
         Heading.Text = title;
