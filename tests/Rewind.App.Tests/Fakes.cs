@@ -9,7 +9,7 @@ namespace Rewind.App.Tests;
 
 internal sealed class FakeService : IRewindService
 {
-    public ServiceStatus State = new(null, false, 0, 0, null, true);
+    public ServiceStatus State = new(null, false, 0, 0, null, 24);
     public List<DestinationChoice> Destinations = [new(@"E:\", "Seagate (E:)", 1L << 40, 2L << 40, false)];
     public Dictionary<string, string> Unusable = [];
     public List<SnapshotInfo> Snapshots = [];
@@ -21,18 +21,58 @@ internal sealed class FakeService : IRewindService
     public Action<IProgress<BackupProgress>, CancellationToken> Backup = (_, _) => { };
     public int Backups;
     public UndoPoint? Undone;
-    public (string Destination, IReadOnlyList<string> Extra, bool Daily)? SetUpWith;
+    public (string Destination, IReadOnlyList<string> Extra, int EveryHours)? SetUpWith;
     public RestoreSelection? Restored;
+
+    public Rewind.Core.Schedule.CopyChoices? Copied;
+    public List<CopyableApp> Copyable = [];
+    public IReadOnlyList<CopyableApp> FindCopyableApps() => Copyable;
 
     public ServiceStatus Status() => State;
     public IReadOnlyList<DestinationChoice> FindDestinations() => Destinations;
     public string? WhyNotUsable(string destination) => Unusable.GetValueOrDefault(destination);
-    public void SetUp(string destination, IReadOnlyList<string> extraFolders, bool daily)
+    public Dictionary<string, PlaceInfo> Places = [];
+    public string? RightPassword, NewPassword, LastFile = null;
+    public (string Path, string? Password)? SavedTo;
+    public PlaceInfo Inspect(string place) => Places.GetValueOrDefault(place, new PlaceInfo(BackupsHere.None, false));
+    public void CheckPassword(string file, string password) => Check(file, password);
+    public string? LastSavedFile() => LastFile;
+    private void Check(string place, string? password)
     {
-        SetUpWith = (destination, extraFolders, daily);
-        State = State with { Destination = destination, Connected = true, Daily = daily };
+        if (Inspect(place).Backups == BackupsHere.NeedsPassword && password != RightPassword) throw new WrongPasswordException();
     }
-    public void OpenBackups(string destination) => State = State with { Destination = destination, Connected = true };
+    public SavedFile SaveToFile(string path, string? password, NewKey? newKey, IProgress<BackupProgress> progress, CancellationToken cancel)
+    {
+        Check(path, password);
+        SavedTo = (path, password);
+        UsedKey = newKey;
+        return new SavedFile(2, 0);
+    }
+
+    public NewKey? UsedKey;
+    public Action WhenSettingUp = () => { };
+    public string? Needs;
+    public string? UnfinishedNeeds() => Needs;
+    public NewKey MakeKey(string password)
+    {
+        NewPassword = password;
+        return new NewKey(null!, null!, "KEY");
+    }
+
+    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, Rewind.Core.Schedule.CopyChoices? copies = null, string? password = null, NewKey? newKey = null)
+    {
+        Check(destination, password);
+        UsedKey = newKey;
+        WhenSettingUp();
+        Copied = copies;
+        SetUpWith = (destination, extraFolders, everyHours);
+        State = State with { Destination = destination, Connected = true, EveryHours = everyHours };
+    }
+    public void OpenBackups(string destination, string? password = null)
+    {
+        Check(destination, password);
+        State = State with { Destination = destination, Connected = true };
+    }
     public void BackUpNow(IProgress<BackupProgress> progress, CancellationToken cancel)
     {
         Interlocked.Increment(ref Backups);
@@ -52,6 +92,7 @@ internal sealed class FakeService : IRewindService
     public RestoreSelection? Unfinished() => Interrupted;
     public void ForgetUnfinished() => Interrupted = null;
     public IReadOnlyList<UndoPoint> UndoPoints() => Points;
+    public UndoPoint? LastRestore() => Points.MaxBy(point => point.TakenUtc);
     public void Undo(UndoPoint point) => Undone = point;
 }
 
@@ -61,6 +102,15 @@ internal sealed class FakeDialogs : IDialogs
     public bool Answer = true;
     public int Asked;
 
+    public string? File, RecoveryKey;
+    public Queue<string> Passwords = [];
+    public NewPassword? Chosen = new((string?)null);
+
+    public string? PickFileToSave(string? last) => File;
+    public string? PickFileToOpen() => File;
+    public NewPassword? AskNewPassword(string title, string message, bool optional) { Asked++; return Chosen; }
+    public string? AskPassword(string title, string message) { Asked++; return Passwords.TryDequeue(out var typed) ? typed : null; }
+    public void ShowRecoveryKey(string key) => RecoveryKey = key;
     public string? PickFolder(string title) => Folder;
     public bool Confirm(string title, string message, string yes) { Asked++; return Answer; }
 }
@@ -95,7 +145,7 @@ internal static class Make
 
     public static FakeService SetUpService(int skipped = 0, params AppInBackup[] apps) => new()
     {
-        State = new(@"E:\", true, 1L << 40, 2L << 40, Now.AddHours(-4), true),
+        State = new(@"E:\", true, 1L << 40, 2L << 40, Now.AddHours(-4), 24),
         Snapshots = [new("s1", Now.AddHours(-4))],
         Snapshot = Details(skipped, apps),
     };

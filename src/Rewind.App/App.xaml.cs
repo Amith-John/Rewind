@@ -22,10 +22,12 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (e.Args.Contains("--scheduled"))
+        // "--scheduled" is what the first version told Windows to run.
+        if (e.Args.Contains("--background") || e.Args.Contains("--scheduled"))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            Shutdown(await Task.Run(Scheduled.Run));
+            await Background.RunAsync();
+            Shutdown();
             return;
         }
         var options = LaunchOptions.Parse(e.Args);
@@ -44,6 +46,8 @@ public partial class App : Application
             _instance = SingleInstance.Claim(options.Demo ? "Rewind.Demo" : "Rewind");
             if (_instance is null)
             {
+                if (options.File is not null)
+                    MessageBox.Show("Rewind is already open. Close it first, then open the file again.", "Rewind", MessageBoxButton.OK, MessageBoxImage.Information);
                 Shutdown();
                 return;
             }
@@ -72,6 +76,18 @@ public partial class App : Application
             : CreateService();
         var host = new Host(service, new Dialogs(), TimeProvider.System,
             service is RewindService real ? new ServiceFolderMemory(real) : new ForgetfulFolderMemory(), CultureInfo.CurrentCulture);
+        if (options.Page is { } small && SmallWindows.Make(small) is { } alone)
+        {
+            MainWindow = alone;
+            if (options.Screenshot is not null) (alone.ShowActivated, alone.WindowStartupLocation, alone.Left, alone.Top) = (false, WindowStartupLocation.Manual, -20000, -20000);
+            alone.Show();
+            if (options.Screenshot is null) return;
+            alone.Left = alone.Top = -20000;
+            await SaveScreenshotAsync(alone, options.Screenshot, options.Scale);
+            Shutdown();
+            return;
+        }
+        if (!options.Demo) await Task.Run(FileType.Register);
         var main = new MainViewModel(host);
         var window = new MainWindow(main);
         MainWindow = window;
@@ -87,7 +103,8 @@ public partial class App : Application
         window.Show();
         _instance?.Watch(window, Dispatcher);
 
-        await main.StartAsync();
+        if (options.File is not null) await main.OpenFileAsync(options.File);
+        else await main.StartAsync();
         if (options.Page is not null) await DemoPages.OpenAsync(main, options.Page, options.Busy);
         if (options.Screenshot is not null)
         {

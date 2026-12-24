@@ -1,11 +1,12 @@
 using System.Globalization;
 using System.Windows;
+using Rewind.Core.Storage;
 
 namespace Rewind.App.Shell;
 
 /// <summary>The command line, used to try the window out and to check what it looks like.</summary>
 internal sealed record LaunchOptions(bool Demo, string? Page, string? Screenshot, string? Theme, Size? Size, double Scale,
-    bool Busy, bool Interrupted)
+    bool Busy, bool Interrupted, string? File)
 {
     public static LaunchOptions Parse(string[] args)
     {
@@ -22,6 +23,7 @@ internal sealed record LaunchOptions(bool Demo, string? Page, string? Screenshot
         var page = Value("--page")?.ToLowerInvariant();
         var screenshot = Value("--screenshot");
         return new LaunchOptions(args.Contains("--demo") || page is not null || screenshot is not null, page, screenshot,
-            Value("--theme")?.ToLowerInvariant(), size, scale, args.Contains("--busy"), args.Contains("--interrupted"));
+            Value("--theme")?.ToLowerInvariant(), size, scale, args.Contains("--busy"), args.Contains("--interrupted"),
+            args.FirstOrDefault() is { } first && first.EndsWith(ArchiveFile.Extension, StringComparison.OrdinalIgnoreCase) ? first : null);
     }
 }

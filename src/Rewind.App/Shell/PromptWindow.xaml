@@ -1,0 +1,28 @@
+<Window x:Class="Rewind.App.Shell.PromptWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:theme="clr-namespace:Rewind.App.Theme"
+        Title="Rewind" Width="372" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False"
+        Topmost="True" WindowStartupLocation="Manual" FontFamily="{StaticResource Mono}" FontSize="13" Background="#0A0A0B" UseLayoutRounding="True">
+    <Border Background="{StaticResource Ground}" TextElement.Foreground="{StaticResource Ink}" BorderBrush="{StaticResource Outline}" BorderThickness="1" Padding="16">
+        <StackPanel>
+            <DockPanel>
+                <Image DockPanel.Dock="Left" Source="/Assets/rewind.png" Width="32" Height="32" Margin="0,0,12,0" VerticalAlignment="Top"
+                       RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                <StackPanel>
+                    <TextBlock x:Name="Heading" Style="{StaticResource Subheading}"/>
+                    <TextBlock x:Name="Body" Style="{StaticResource Quiet}" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+            </DockPanel>
+            <Border x:Name="Track" Background="{StaticResource Hairline}" Height="3" Margin="0,14,0,0">
+                <Border Background="{StaticResource Violet}">
+                    <Border.RenderTransform><ScaleTransform x:Name="TimeLeft"/></Border.RenderTransform>
+                </Border>
+            </Border>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                <Button x:Name="No" Click="OnNo" MinWidth="104" Margin="0,0,8,0"/>
+                <Button x:Name="Yes" Click="OnYes" MinWidth="120" Style="{StaticResource Primary}"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

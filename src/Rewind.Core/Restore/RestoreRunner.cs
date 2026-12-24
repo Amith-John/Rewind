@@ -9,18 +9,34 @@ namespace Rewind.Core.Restore;
 
 /// <summary>Runs a whole restore: apps, then their settings, then files, then Windows preferences.
 /// Progress is saved after each step, so a restore stopped by a restart can continue.</summary>
-public sealed class RestoreRunner(Repository repo, PathTokens tokens, AppSettingsMatcher matcher, AppInstaller installer,
+public sealed class RestoreRunner(IBackupSource repo, PathTokens tokens, AppSettingsMatcher matcher, AppInstaller installer,
     IAppCloser closer, string stateFolder, string undoRoot, TimeProvider clock)
 {
     private const string StateName = "restore.json";
     private static readonly TimeSpan SameTime = TimeSpan.FromSeconds(2);
 
-    private sealed record State(RestoreSelection Selection, string UndoName, HashSet<string> Done, RestoreReport Report);
+    private sealed record State(RestoreSelection Selection, string UndoName, HashSet<string> Done, RestoreReport Report, HashSet<string>? AlreadyThere = null, string? Source = null, Guid? SourceId = null);
 
     private sealed record AppSettings(InstalledApp App, IReadOnlyList<FileEntry> Files, IReadOnlyList<string> Keys);
     private sealed record Group(string Name, IReadOnlyList<FileEntry> Files, IReadOnlyList<string> Keys);
     private sealed record Plan(Snapshot Snapshot, byte[]? Registry, bool RegistryDamaged, IReadOnlyList<InstalledApp> Apps,
-        IReadOnlyList<AppSettings> Settings, IReadOnlyList<Group> Folders, IReadOnlyList<Group> Preferences);
+        IReadOnlyList<(InstalledApp App, IReadOnlyList<FileEntry> Files)> Copies, IReadOnlyList<AppSettings> Settings, IReadOnlyList<Group> Folders, IReadOnlyList<Group> Preferences);
+
+    /// <summary>The undo folder of a restore that was stopped, or null.</summary>
+    public static string? UnfinishedUndoName(string stateFolder) => LoadState(stateFolder)?.UndoName;
+
+    /// <summary>The undo folder this run uses, once it has started.</summary>
+    public string? UndoName { get; private set; }
+
+    /// <summary>The drive or .rewind file, remembered so a stopped restore can go on after a restart.</summary>
+    public string? Source { get; init; }
+
+    public static string? UnfinishedSource(string stateFolder) => LoadState(stateFolder)?.Source;
+
+    public static Guid? UnfinishedSourceId(string stateFolder) => LoadState(stateFolder)?.SourceId;
+
+    internal Func<string, bool> IsOneApp { get; init; } = _ => true;
+    internal MachineSettings Machine { get; init; } = MachineSettings.ThisPc;
 
     /// <summary>Free bytes on the drive holding a path.</summary>
     internal Func<string, long> FreeSpace { get; set; } = root => DriveSpace.Of(root).Free;
@@ -36,7 +52,7 @@ public sealed class RestoreRunner(Repository repo, PathTokens tokens, AppSetting
         var tight = counts.Needed.Select(drive => (Needed: drive.Value, Free: FreeSpace(drive.Key)))
             .OrderByDescending(drive => drive.Needed - drive.Free).FirstOrDefault((Needed: 0L, Free: FreeSpace(Path.GetPathRoot(tokens.UserProfile)!)));
         return new RestorePreview(
-            [.. plan.Apps.Where(app => app.WingetId is not null).Select(app => app.Name)],
+            [.. plan.Apps.Where(app => app.WingetId is not null).Select(app => app.Name), .. plan.Copies.Select(copy => copy.App.Name + " (copied back)")],
             counts.Replace, counts.Add, counts.Kept,
             [.. plan.Apps.Where(app => app.WingetId is null).Select(app => new ReportLine(app.Name, AppInstaller.HowToInstall(app)))],
             [.. plan.Settings.Where(settings => matcher.ProcessesOf(settings.App).Count > 0).Select(settings => settings.App.Name)],
@@ -51,7 +67,10 @@ public sealed class RestoreRunner(Repository repo, PathTokens tokens, AppSetting
 
         var state = LoadState(stateFolder) is { } saved && Same(saved.Selection, selection)
             ? saved
-            : new State(selection, Repository.IdFor(clock.GetUtcNow().UtcDateTime), [], new RestoreReport());
+            : new State(selection, Repository.IdFor(clock.GetUtcNow().UtcDateTime), [], new RestoreReport(),
+                // Looked at once, before anything is installed or copied, so Rewind's own work isn't mistaken for an app that was here.
+                [.. plan.Copies.Where(copy => IsInUse(copy.App.Copy!.Folder)).Select(copy => copy.App.Name)], Source, repo.Id);
+        UndoName = state.UndoName;
         var undo = new UndoStore(Path.Combine(undoRoot, state.UndoName));
         var files = new FileRestorer(repo, tokens, undo);
         var report = state.Report;
@@ -85,6 +104,29 @@ public sealed class RestoreRunner(Repository repo, PathTokens tokens, AppSetting
                 Record(app, result, report);
             });
         }
+        foreach (var (app, entries) in plan.Copies)
+        {
+            var folder = app.Copy!.Folder;
+            if (!IsOneApp(folder) || entries.All(entry => entry.Kind != EntryKind.File))
+            {
+                Step("app:" + app.Name, $"Checking {app.Name}", () => report.Failed.Add(new ReportLine(app.Name, "This backup can't put it back. Install it again instead.")));
+                continue;
+            }
+            if (state.AlreadyThere?.Contains(app.Name) == true)
+            {
+                Step("app:" + app.Name, $"Checking {app.Name}", () => report.Restored.Add(new ReportLine(app.Name, "Already on this PC, so it was left as it is.")));
+                continue;
+            }
+            Step("app:" + app.Name, $"Copying {app.Name} back", () =>
+            {
+                var failedBefore = report.Failed.Count;
+                files.Restore(entries, OverwriteRule.KeepNewer, null, report, cancel);
+                var settings = Machine.Restore(app.Copy, app.Name, Path.Combine(undoRoot, state.UndoName));
+                if (report.Failed.Count > failedBefore || !settings)
+                    report.Failed.Add(new ReportLine(app.Name, "Parts of it couldn't be copied back, so it may not start. Installing it again may be needed."));
+                else report.Restored.Add(new ReportLine(app.Name, "Copied back. Its licence may need renewing."));
+            });
+        }
         if (plan.RegistryDamaged && plan.Settings.Count > 0)
             Step("damaged", "Checking saved settings", () => report.Failed.Add(new ReportLine("App settings kept in the registry", "Damaged in the backup")));
 
@@ -116,6 +158,7 @@ public sealed class RestoreRunner(Repository repo, PathTokens tokens, AppSetting
         {
             Step("windows:" + name, $"Restoring {name}", () =>
             {
+                var failedBefore = report.Failed.Count;
                 files.Restore(entries, OverwriteRule.AlwaysReplace, null, report, cancel);
                 if (plan.RegistryDamaged && keys.Count > 0)
                 {
@@ -123,6 +166,12 @@ public sealed class RestoreRunner(Repository repo, PathTokens tokens, AppSetting
                     return;
                 }
                 RestoreKeys(keys);
+                if (keys.Count > 0 && plan.Registry is null)
+                {
+                    report.Kept.Add(new ReportLine(name, "The backup has no settings for this"));
+                    return;
+                }
+                if (report.Failed.Count > failedBefore) return;
                 report.Restored.Add(new ReportLine(name, "Sign out of Windows and back in to see it."));
             });
         }
@@ -145,7 +194,16 @@ public sealed class RestoreRunner(Repository repo, PathTokens tokens, AppSetting
 
         IEnumerable<InstalledApp> Named(IReadOnlyList<string> names) => snapshot.Apps.Where(app => names.Contains(app.Name));
         // Support components come first, because other apps may need them.
-        var apps = Named(selection.Apps).OrderByDescending(app => app.IsRuntime).ToList();
+        var apps = Named(selection.Apps).Where(app => app.WingetId is not null || app.Copy is null).OrderByDescending(app => app.IsRuntime).ToList();
+        var copies = Named(selection.Apps).Where(app => app.WingetId is null && app.Copy is not null)
+            .Select(app =>
+            {
+                var portable = app.Copy!.Folder;
+                // Strictly inside: an entry that is the folder's own name could only be a trick to replace a single file.
+                IReadOnlyList<FileEntry> files = [.. FilesIn(snapshot, [portable, .. ShortcutsOf(app, snapshot)]).Where(file => file.Kind == EntryKind.Directory || !file.Path.Equals(portable, StringComparison.OrdinalIgnoreCase))];
+                var copy = MachineSettings.Move(app.Copy, text => tokens.RewriteText(text, snapshot.UserProfile)) with { Folder = LocalFolder(portable) };
+                return (app with { Copy = copy }, files);
+            }).ToList();
 
         var settings = Named(selection.SettingsFor).Select(app =>
         {
@@ -165,8 +223,27 @@ public sealed class RestoreRunner(Repository repo, PathTokens tokens, AppSetting
         var preferences = selection.Preferences.Count == 0 ? [] : WindowsPreferences.All
             .Where(group => selection.Preferences.Contains(group.Name))
             .Select(group => new Group(group.Name, FilesIn(snapshot, group.PortableFolders), group.RegistryKeys)).ToList();
-        return new Plan(snapshot, registry, registry is null && snapshot.RegistryPieces.Count > 0, apps, settings, chosen, preferences);
+        return new Plan(snapshot, registry, registry is null && snapshot.RegistryPieces.Count > 0, apps, copies, settings, chosen, preferences);
     }
+
+    // An unusable path becomes an empty one, which is then refused.
+    private string LocalFolder(string portable)
+    {
+        try { return tokens.ToLocal(portable); }
+        catch (InvalidDataException) { return ""; }
+    }
+
+    /// <summary>Start menu entries carry the app's name in their folder.</summary>
+    private static IEnumerable<string> ShortcutsOf(InstalledApp app, Snapshot snapshot)
+    {
+        var menu = Scan.ExclusionRules.StartMenu + "\\";
+        return snapshot.Files.Where(file => file.Path.StartsWith(menu, StringComparison.OrdinalIgnoreCase))
+            .Select(file => menu + file.Path[menu.Length..].Split('\\')[0]).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(entry => Path.GetFileNameWithoutExtension(entry).Equals(app.Name, StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(entry).Equals(app.Name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsInUse(string folder) => File.Exists(folder) || (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any());
 
     private static List<FileEntry> FilesIn(Snapshot snapshot, IReadOnlyList<string> places) =>
         places.Count == 0 ? [] : [.. snapshot.Files.Where(file => places.Any(place => PathTokens.IsSameOrInside(file.Path, place)))];
@@ -177,7 +254,7 @@ public sealed class RestoreRunner(Repository repo, PathTokens tokens, AppSetting
         if (snapshot.RegistryPieces.Count == 0) return null;
         try
         {
-            var dump = snapshot.RegistryPieces.SelectMany(piece => repo.Objects.Get(piece)).ToArray();
+            var dump = snapshot.RegistryPieces.SelectMany(piece => repo.Get(piece)).ToArray();
             RegistryDump.ShallowKeys(dump);
             return dump;
         }
@@ -233,6 +310,7 @@ public sealed class RestoreRunner(Repository repo, PathTokens tokens, AppSetting
             if (bytes > 0) needed[drive] = needed.GetValueOrDefault(drive) + bytes;
         }
 
+        foreach (var copy in plan.Copies) Look(copy.Files, OverwriteRule.KeepNewer);
         foreach (var settings in plan.Settings) Look(settings.Files, OverwriteRule.AlwaysReplace);
         foreach (var folder in plan.Folders) Look(folder.Files, personal);
         foreach (var group in plan.Preferences) Look(group.Files, OverwriteRule.AlwaysReplace);

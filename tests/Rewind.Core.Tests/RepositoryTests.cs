@@ -33,6 +33,20 @@ public sealed class RepositoryTests : IDisposable
         Assert.Equal(["2026-12-24T100000Z", "2026-12-23T100000Z", "2026-12-22T100000Z"], repo.ListIds());
     }
 
+    [Theory, InlineData("repo.json"), InlineData("repo-copy.json")]
+    public void A_bad_information_file_is_mended_by_the_next_backup(string name)
+    {
+        Repository.Create(_drive.Path);
+        var path = Path.Combine(_drive.Path, "Rewind Backups", name);
+        var good = File.ReadAllBytes(path);
+        File.WriteAllBytes(path, []);
+        Repository.Open(_drive.Path)!.BeginWriting();
+        Assert.Equal(good, File.ReadAllBytes(path));
+        File.Delete(path);
+        Repository.Open(_drive.Path)!.BeginWriting();
+        Assert.Equal(good, File.ReadAllBytes(path));
+    }
+
     [Fact]
     public void Leftover_tmp_snapshot_is_not_listed()
     {

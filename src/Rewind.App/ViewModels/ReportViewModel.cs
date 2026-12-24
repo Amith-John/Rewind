@@ -47,8 +47,7 @@ public sealed class ReportViewModel : PageViewModel
 
     public override Task LoadAsync() => Try(async () =>
     {
-        var points = await Task.Run(Host.Service.UndoPoints);
-        _point = points.OrderByDescending(p => p.TakenUtc).FirstOrDefault();
+        _point = await Task.Run(Host.Service.LastRestore);
         UndoCommand.Refresh();
     });
 

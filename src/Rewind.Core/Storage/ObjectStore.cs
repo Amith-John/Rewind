@@ -1,7 +1,3 @@
-using System.Buffers;
-using System.IO.Compression;
-using System.Security.Cryptography;
-
 namespace Rewind.Core.Storage;
 
 public sealed class DamagedPieceException(string hash)
@@ -14,49 +10,48 @@ public sealed class DamagedPieceException(string hash)
 public class ObjectStore(string root)
 {
     public const int MaxPieceBytes = 67_108_864;
-    private const byte Raw = 0;
-    private const byte Brotli = 1;
+    /// <summary>Set for an encrypted backup. Pieces are then encrypted, and their names on the drive too.</summary>
+    internal BackupKey? Key { get; init; }
+
     private readonly List<string> _unflushed = [];
+
+    /// <summary>Pieces left by a backup that was cut short. They are only trusted after being checked.</summary>
+    public HashSet<string> Suspects { get; } = [];
+
+    /// <summary>Whether an existing piece can be reused. Checking here, and not all at once, keeps restarted backups quick.</summary>
+    private bool IsUsable(string hash, string path)
+    {
+        if (!File.Exists(path)) return false;
+        lock (Suspects) if (!Suspects.Contains(hash)) return true;
+        try { Get(hash); }
+        catch (Exception e) when (e is DamagedPieceException or IOException or UnauthorizedAccessException) { return false; }
+        lock (Suspects) Suspects.Remove(hash);
+        return true;
+    }
 
     public virtual string Put(ReadOnlySpan<byte> piece)
     {
         if (piece.Length > MaxPieceBytes) throw new ArgumentException("Piece is larger than 64 MB.", nameof(piece));
 
-        var hash = Convert.ToHexStringLower(SHA256.HashData(piece));
+        var hash = PieceCodec.NameOf(piece);
         var path = PathOf(hash);
-        if (File.Exists(path)) return hash;
+        if (IsUsable(hash, path)) return hash;
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var buffer = ArrayPool<byte>.Shared.Rent(piece.Length + 1);
-        try
+        PieceCodec.Pack(piece, hash, Key, stored =>
         {
-            // Compression only wins if the result fits in less room than the original.
-            var room = Math.Max(0, piece.Length - 1);
-            int length;
-            if (BrotliEncoder.TryCompress(piece, buffer.AsSpan(1, room), out var written, quality: 1, window: 22))
+            // Several files are stored at once, and two of them may hold the same piece.
+            var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+            using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 0)) file.Write(stored);
+            try { File.Move(temporary, path, overwrite: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && File.Exists(path) && !IsSuspect(hash))
             {
-                buffer[0] = Brotli;
-                length = written + 1;
+                // Another worker has just stored the same piece.
+                File.Delete(temporary);
             }
-            else
-            {
-                buffer[0] = Raw;
-                piece.CopyTo(buffer.AsSpan(1));
-                length = piece.Length + 1;
-            }
-
-            var temporary = path + ".tmp";
-            using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 0))
-            {
-                file.Write(buffer, 0, length);
-            }
-            File.Move(temporary, path, overwrite: true);
-            _unflushed.Add(path);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
+        });
+        lock (_unflushed) _unflushed.Add(path);
+        lock (Suspects) Suspects.Remove(hash);
         return hash;
     }
 
@@ -96,12 +91,23 @@ public class ObjectStore(string root)
         try { stored = File.ReadAllBytes(PathOf(hash)); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { throw new DamagedPieceException(hash); }
 
-        var piece = Unpack(stored);
-        if (piece is null || Convert.ToHexStringLower(SHA256.HashData(piece)) != hash) throw new DamagedPieceException(hash);
-        return piece;
+        return PieceCodec.Unpack(stored, hash, Key) ?? throw new DamagedPieceException(hash);
     }
 
     public bool Exists(string hash) => File.Exists(PathOf(hash));
+
+    private bool IsSuspect(string hash)
+    {
+        lock (Suspects) return Suspects.Contains(hash);
+    }
+
+    /// <summary>Removes half-written files left by a backup that was cut short.</summary>
+    public void RemoveTemporary()
+    {
+        if (!Directory.Exists(root)) return;
+        foreach (var file in Directory.EnumerateDirectories(root).SelectMany(folder => Directory.EnumerateFiles(folder, "*.tmp")).ToList())
+            if (Path.GetFileName(file) is { Length: > 64 } name && IsHash(name[..64])) File.Delete(file);
+    }
 
     public long SizeOf(string hash) => new FileInfo(PathOf(hash)).Length;
 
@@ -111,34 +117,18 @@ public class ObjectStore(string root)
         return Directory.EnumerateDirectories(root)
             .SelectMany(Directory.EnumerateFiles)
             .Where(file => IsHash(Path.GetFileName(file)) && Path.GetFileName(file)[..2] == Path.GetFileName(Path.GetDirectoryName(file)))
-            .Select(file => Path.GetFileName(file));
+            .Select(file => Path.GetFileName(file))
+            .Select(name => Key?.RevealName(name) ?? name);
     }
 
     public void Delete(string hash) => File.Delete(PathOf(hash));
 
-    private static byte[]? Unpack(byte[] stored)
+    private string PathOf(string hash)
     {
-        if (stored.Length == 0) return null;
-        if (stored[0] == Raw) return stored[1..];
-        if (stored[0] != Brotli) return null;
-        try
-        {
-            using var input = new BrotliStream(new MemoryStream(stored, 1, stored.Length - 1), CompressionMode.Decompress);
-            using var output = new MemoryStream();
-            var chunk = new byte[81_920];
-            for (int read; (read = input.Read(chunk)) > 0;)
-            {
-                if (output.Length + read > MaxPieceBytes) return null;
-                output.Write(chunk, 0, read);
-            }
-            return output.ToArray();
-        }
-        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or IOException) { return null; }
+        if (!IsHash(hash)) throw new ArgumentException("Not a piece name.", nameof(hash));
+        var name = Key?.HideName(hash) ?? hash;
+        return Path.Combine(root, name[..2], name);
     }
 
-    private string PathOf(string hash) => IsHash(hash)
-        ? Path.Combine(root, hash[..2], hash)
-        : throw new ArgumentException("Not a piece name.", nameof(hash));
-
-    private static bool IsHash(string name) => name.Length == 64 && name.All(char.IsAsciiHexDigitLower);
+    internal static bool IsHash(string name) => name.Length == 64 && name.All(char.IsAsciiHexDigitLower);
 }

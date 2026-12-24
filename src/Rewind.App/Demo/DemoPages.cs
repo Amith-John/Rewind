@@ -16,6 +16,16 @@ internal static class DemoPages
                 setup.Selected = setup.Choices.FirstOrDefault(c => c.Path == (busy ? @"C:\" : @"E:\"));
                 await setup.Checking;
                 break;
+            case "encrypt":
+                await main.ShowSetupAsync(SetupMode.SetUp);
+                var fresh = (SetupViewModel)main.Current!;
+                fresh.Selected = fresh.Choices.First(c => c.Path == @"F:\");
+                await fresh.Checking;
+                fresh.Encrypt = busy;
+                break;
+            case "open":
+                await main.ShowSetupAsync(SetupMode.Restore);
+                break;
             case "skipped":
                 ((TimelineViewModel)main.Current!).ShowSkipped = true;
                 break;

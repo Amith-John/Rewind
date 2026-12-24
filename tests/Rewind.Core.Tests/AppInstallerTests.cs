@@ -10,6 +10,8 @@ public sealed class FakeWinget : IProcessRunner
     public List<string> Installed { get; } = [];
     public List<string> Installs { get; } = [];
     public Func<string, string> NameOf { get; set; } = _ => "App";
+    /// <summary>Apps winget lists but can't install.</summary>
+    public IReadOnlyList<(string Name, string Id)> OtherRows { get; set; } = [];
     public bool Missing { get; set; }
     public Func<string, uint> OnInstall { get; set; } = _ => 0;
 
@@ -19,7 +21,7 @@ public sealed class FakeWinget : IProcessRunner
         if (args[0] == "--version") return new ProcessResult(0, "v1.30.320\r\n");
         if (args[0] == "list")
         {
-            var rows = Installed.Select(id => $"{NameOf(id),-10}{id,-40}{"1.0",-10}winget");
+            var rows = Installed.Select(id => $"{NameOf(id),-10}{id,-40}{"1.0",-10}winget").Concat(OtherRows.Select(row => $"{row.Name,-10}{row.Id,-40}{"1.0",-10}"));
             return new ProcessResult(0, $"{"Name",-10}{"Id",-40}{"Version",-10}Source\r\n{new string('-', 66)}\r\n" + string.Join("\r\n", rows) + "\r\n");
         }
         var line = string.Join(' ', args);

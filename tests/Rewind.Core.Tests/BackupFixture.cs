@@ -22,6 +22,9 @@ public sealed class BackupFixture : IDisposable
     public TestClock Clock { get; } = new();
     public Func<IReadOnlyList<string>, IShadowCopy> Shadow { get; set; } = _ => new LiveFiles();
 
+    /// <summary>One at a time by default, so tests can act at an exact moment.</summary>
+    public int Workers { get; set; } = 1;
+
     public BackupFixture()
     {
         Profile = Temp.Folder("me");
@@ -37,7 +40,7 @@ public sealed class BackupFixture : IDisposable
     {
         Clock.Now = Clock.Now.AddMinutes(1);
         var scanner = new FileScanner(ExclusionRules.Default(), Tokens, [Repo.Folder]);
-        return new BackupEngine(Repo, scanner, Tokens, roots => Shadow(roots), Clock)
+        return new BackupEngine(Repo, scanner, Tokens, roots => Shadow(roots), Clock) { Workers = Workers }
             .Run(new BackupRequest([Profile], [], null), progress, cancel);
     }
 
@@ -52,7 +55,20 @@ public sealed class HookedStore(string root, Action<int> beforePut) : ObjectStor
     private int _count;
     public override string Put(ReadOnlySpan<byte> piece)
     {
-        beforePut(++_count);
+        beforePut(Interlocked.Increment(ref _count));
         return base.Put(piece);
+    }
+}
+
+internal static class AsTheBackgroundAppDoes
+{
+    private sealed class Ignore : IProgress<BackupProgress> { public void Report(BackupProgress value) { } }
+
+    /// <summary>Backs up if it is time. Returns true when a backup was made.</summary>
+    public static bool RunScheduled(this Rewind.Core.Service.RewindService service, CancellationToken cancel)
+    {
+        if (!service.IsBackupDue()) return false;
+        service.BackUpNow(new Ignore(), cancel);
+        return true;
     }
 }

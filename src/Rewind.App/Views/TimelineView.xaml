@@ -10,6 +10,8 @@
                         Visibility="{Binding IsRestoreOnly, Converter={StaticResource Show}}"/>
                 <Button Content="Settings" Command="{Binding SettingsCommand}" Style="{StaticResource Cell}"
                         Visibility="{Binding CanShowBackUp, Converter={StaticResource Show}}"/>
+                <Button Content="Save as file" Command="{Binding SaveFileCommand}" Style="{StaticResource Cell}" ToolTip="Put your backups in one .rewind file"
+                        Visibility="{Binding CanShowBackUp, Converter={StaticResource Show}}"/>
                 <Button Content="Back up now" Command="{Binding BackUpCommand}" Style="{StaticResource MainCell}"
                         Visibility="{Binding CanShowBackUp, Converter={StaticResource Show}}"/>
             </StackPanel>
@@ -40,7 +42,7 @@
                     <StackPanel>
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText, Mode=OneWay}" Style="{StaticResource Subheading}"/>
-                            <TextBlock Text="Backing up" Style="{StaticResource Subheading}"/>
+                            <TextBlock Text="{Binding WorkTitle}" Style="{StaticResource Subheading}"/>
                         </DockPanel>
                         <ProgressBar Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate}" Margin="0,10"
                                      AutomationProperties.Name="Backup progress"/>

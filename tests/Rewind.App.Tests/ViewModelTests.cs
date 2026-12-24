@@ -78,7 +78,7 @@ public class WelcomeAndSetupTests
 
         Assert.Equal(@"E:\", service.SetUpWith!.Value.Destination);
         Assert.Equal([@"D:\Games"], service.SetUpWith.Value.Extra);
-        Assert.True(service.SetUpWith.Value.Daily);
+        Assert.Equal(24, service.SetUpWith.Value.EveryHours);
         Assert.IsType<TimelineViewModel>(main.Current);
     }
 
@@ -113,6 +113,118 @@ public class WordingTests
     [Fact]
     public void Sizes_use_the_regional_decimal_mark() =>
         Assert.Equal("1,5 GB", Words.Size(1536L * 1024 * 1024, CultureInfo.GetCultureInfo("de-DE")));
+}
+
+public class ScheduleChoiceTests
+{
+    [Theory]
+    [InlineData("3", false, 3)]
+    [InlineData(" 2 ", true, 48)]
+    [InlineData("365", true, 8760)]
+    [InlineData("366", true, null)]
+    [InlineData("0", false, null)]
+    [InlineData("-4", false, null)]
+    [InlineData("1.5", false, null)]
+    [InlineData("", false, null)]
+    [InlineData("9999", false, null)]
+    public void Own_interval(string number, bool days, int? hours)
+    {
+        var schedule = new ScheduleViewModel { IsCustom = true, Number = number, InDays = days };
+        Assert.Equal(hours, schedule.EveryHours);
+        Assert.Equal(hours is null, schedule.Problem is not null);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(24)]
+    [InlineData(72)]
+    [InlineData(168)]
+    public void Saved_interval_comes_back_the_same(int hours) => Assert.Equal(hours, new ScheduleViewModel { EveryHours = hours }.EveryHours);
+
+    [Fact]
+    public async Task Interval_is_saved_and_a_bad_number_blocks_continuing()
+    {
+        var service = new FakeService();
+        var main = Make.Window(service);
+        await main.StartAsync();
+        await main.ShowSetupAsync(SetupMode.SetUp);
+        var page = Assert.IsType<SetupViewModel>(main.Current);
+        page.Selected = page.Choices[0];
+        await page.Checking;
+        page.Schedule.IsCustom = true;
+        page.Schedule.Number = "soon";
+        Assert.False(page.ContinueCommand.CanExecute(null));
+        page.Schedule.Number = "4";
+        await page.ContinueCommand.ExecuteAsync();
+        Assert.Equal(4, service.SetUpWith!.Value.EveryHours);
+    }
+}
+
+public class CopyAppsTests
+{
+    [Fact]
+    public async Task Chosen_apps_are_saved_with_the_set_up()
+    {
+        var service = new FakeService { Copyable = [new("Ansys", @"C:\a", 85_000_000_000, true, null), new("Other", @"C:\b", 1_000_000, false, "It runs a background service, so a copy may not work.")] };
+        var main = Make.Window(service);
+        await main.StartAsync();
+        await main.ShowSetupAsync(SetupMode.SetUp);
+        var page = Assert.IsType<SetupViewModel>(main.Current);
+        await page.FindingApps;
+        Assert.Equal([true, false], page.CopyApps.Select(app => app.IsTicked));
+        Assert.Contains("background service", page.CopyApps[1].Info);
+        page.CopyApps[1].IsTicked = true;
+        page.Selected = page.Choices[0];
+        await page.Checking;
+        await page.ContinueCommand.ExecuteAsync();
+        Assert.Equal(["Other"], service.Copied!.Always);
+        Assert.Empty(service.Copied.Never);
+    }
+
+    [Fact]
+    public async Task Total_size_follows_the_ticks_and_unticking_is_remembered()
+    {
+        var service = new FakeService { Copyable = [new("Ansys", @"C:\a", 80L << 30, true, null), new("Tool", @"C:\b", 20L << 30, true, null)] };
+        var main = Make.Window(service);
+        await main.StartAsync();
+        await main.ShowSetupAsync(SetupMode.SetUp);
+        var page = Assert.IsType<SetupViewModel>(main.Current);
+        await page.FindingApps;
+        Assert.Equal("2 apps, 100 GB in total", page.CopyTotal);
+        page.CopyApps[0].IsTicked = false;
+        Assert.Equal("1 app, 20 GB in total", page.CopyTotal);
+        page.Selected = page.Choices[0];
+        await page.Checking;
+        await page.ContinueCommand.ExecuteAsync();
+        Assert.Equal(["Ansys"], service.Copied!.Never);
+        Assert.Empty(service.Copied.Always);
+    }
+
+    [Fact]
+    public async Task Saving_settings_again_keeps_earlier_choices()
+    {
+        var service = new FakeService { Copyable = [new("Left out", @"C:\a", 1, false, null), new("Added", @"C:\b", 1, true, "Steam can download it again.")] };
+        var main = Make.Window(service);
+        await main.StartAsync();
+        await main.ShowSetupAsync(SetupMode.SetUp);
+        var page = Assert.IsType<SetupViewModel>(main.Current);
+        await page.FindingApps;
+        page.Selected = page.Choices[0];
+        await page.Checking;
+        await page.ContinueCommand.ExecuteAsync();
+        Assert.Equal(["Added"], service.Copied!.Always);
+        Assert.Equal(["Left out"], service.Copied.Never);
+    }
+
+    [Fact]
+    public async Task Copied_apps_say_so()
+    {
+        var main = Make.Window(Make.SetUpService(0, Make.App("Ansys") with { IsCopied = true }));
+        await main.StartAsync();
+        Assert.Equal("Copy the whole app back, with settings", Assert.IsType<TimelineViewModel>(main.Current).Apps[0].Action);
+    }
 }
 
 public class TimelineTests

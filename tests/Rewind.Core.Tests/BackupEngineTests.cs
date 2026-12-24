@@ -185,6 +185,73 @@ public sealed class BackupEngineTests : IDisposable
     }
 
     [Fact]
+    public void Many_files_at_once_are_all_stored_correctly()
+    {
+        _pc.Workers = 8;
+        for (var i = 0; i < 600; i++) _pc.File($@"d{i % 20}\{i}.txt", i % 3 == 0 ? "the same text" : "text " + i);
+        var snapshot = _pc.Backup();
+        for (var i = 0; i < 600; i++) Assert.Equal(i % 3 == 0 ? "the same text" : "text " + i, _pc.TextOf(Entry(snapshot, $@"d{i % 20}\{i}.txt")));
+        Assert.Equal(401, _pc.Repo.Objects.List().Count());
+        Assert.Empty(snapshot.Skipped);
+        Assert.Empty(Directory.GetFiles(Pieces, "*.tmp", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void Failure_among_many_files_gives_one_clear_message()
+    {
+        _pc.Workers = 8;
+        for (var i = 0; i < 100; i++) _pc.File($"{i}.txt", "text " + i);
+        _pc.Repo.Objects = new HookedStore(Pieces, count => { if (count > 20) throw new IOException("gone"); });
+        Assert.Throws<DestinationLostException>(() => _pc.Backup());
+        Assert.Empty(_pc.Repo.ListIds());
+        using var cancel = new CancellationTokenSource();
+        _pc.Repo.Objects = new HookedStore(Pieces, count => { if (count == 20) cancel.Cancel(); });
+        Assert.ThrowsAny<OperationCanceledException>(() => _pc.Backup(cancel.Token));
+        Assert.Empty(_pc.Repo.ListIds());
+    }
+
+    [Fact]
+    public void Making_room_while_many_files_are_copied_loses_nothing()
+    {
+        var random = new Random(5);
+        string Text() => string.Concat(Enumerable.Range(0, 3_000).Select(_ => (char)random.Next(33, 126)));
+        for (var round = 0; round < 4; round++)
+        {
+            for (var i = 0; i < 40; i++) _pc.File($"old{i}.txt", Text());
+            _pc.Backup();
+        }
+        _pc.Workers = 8;
+        for (var i = 0; i < 200; i++) _pc.File($"new{i}.txt", "small " + i);
+        _pc.Repo.Objects = new HookedStore(Pieces, count =>
+        {
+            if (count > 50 && _pc.Repo.ListIds().Count > 2) throw new IOException("full", unchecked((int)0x80070070));
+        });
+        var snapshot = _pc.Backup();
+        for (var i = 0; i < 200; i++) Assert.Equal("small " + i, _pc.TextOf(Entry(snapshot, $"new{i}.txt")));
+    }
+
+    [Fact]
+    public void Workers_that_find_the_drive_full_together_drop_only_one_backup()
+    {
+        for (var round = 0; round < 6; round++)
+        {
+            _pc.File("old.txt", "round " + round);
+            _pc.Backup();
+        }
+        _pc.Workers = 4;
+        for (var i = 0; i < 4; i++) _pc.File($"new{i}.txt", "small " + i);
+        using var together = new Barrier(4);
+        _pc.Repo.Objects = new HookedStore(Pieces, count =>
+        {
+            if (count > 4) return;
+            together.SignalAndWait(TimeSpan.FromSeconds(10));
+            throw new IOException("full", unchecked((int)0x80070070));
+        });
+        _pc.Backup();
+        Assert.Equal(6, _pc.Repo.ListIds().Count);
+    }
+
+    [Fact]
     public void Progress_ends_at_the_total()
     {
         _pc.File("a.txt", "12345");

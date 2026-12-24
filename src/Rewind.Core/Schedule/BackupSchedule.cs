@@ -4,13 +4,16 @@ using Rewind.Core.Apps;
 
 namespace Rewind.Core.Schedule;
 
-/// <summary>The "Rewind Backup" task in Windows Task Scheduler.</summary>
+/// <summary>The "Rewind Backup" task in Windows Task Scheduler. It keeps the background app running, which makes the backups.</summary>
 public sealed class BackupSchedule(IProcessRunner runner)
 {
     public const string TaskName = "Rewind Backup";
 
-    public static bool IsDue(DateTime? lastUtc, DateTime nowUtc) =>
-        lastUtc is not { } last || last > nowUtc || nowUtc - last >= TimeSpan.FromHours(24);
+    // Checks never come at exactly the same second. Without this, an hourly backup would slowly drift later.
+    private static readonly TimeSpan Early = TimeSpan.FromMinutes(10);
+
+    public static bool IsDue(DateTime? lastUtc, DateTime nowUtc, TimeSpan every) =>
+        lastUtc is not { } last || last > nowUtc || nowUtc - last >= every - Early;
 
     public static string TaskXml(string exePath, string userSid)
     {
@@ -23,8 +26,8 @@ public sealed class BackupSchedule(IProcessRunner runner)
                 E("LogonTrigger",
                     E("Enabled", true),
                     E("UserId", userSid),
-                    E("Delay", "PT5M")),
-                // Hourly, so a backup missed because the drive was away happens soon after it returns.
+                    E("Delay", "PT1M")),
+                // Starts it again if it stopped. While it runs, Windows ignores this.
                 E("TimeTrigger",
                     E("Enabled", true),
                     E("StartBoundary", "2020-01-01T00:00:00"),
@@ -49,7 +52,7 @@ public sealed class BackupSchedule(IProcessRunner runner)
             E("Actions", new XAttribute("Context", "Author"),
                 E("Exec",
                     E("Command", exePath),
-                    E("Arguments", "--scheduled"))));
+                    E("Arguments", "--background"))));
 
         // XDocument.ToString() leaves out the declaration.
         return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>" + Environment.NewLine + new XDocument(task);
@@ -66,18 +69,21 @@ public sealed class BackupSchedule(IProcessRunner runner)
             // hold it open without sharing writes, then check it is still what was written.
             using var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var reader = new StreamReader(held, Encoding.Unicode);
-            if (reader.ReadToEnd() != xml) throw new InvalidOperationException("Windows didn't accept the daily backup schedule.");
+            if (reader.ReadToEnd() != xml) throw new InvalidOperationException("Windows didn't accept the backup schedule.");
             if (Schtasks("/Create", "/TN", TaskName, "/XML", file, "/F") != 0)
-                throw new InvalidOperationException("Windows didn't accept the daily backup schedule.");
+                throw new InvalidOperationException("Windows didn't accept the backup schedule.");
         }
         finally { File.Delete(file); }
     }
+
+    /// <summary>Starts the background app now instead of at the next sign-in. It isn't worth failing over.</summary>
+    public void StartNow() => Schtasks("/Run", "/TN", TaskName);
 
     public void Remove()
     {
         // schtasks words its errors in the Windows language, so ask whether the task is there instead of reading them.
         if (Schtasks("/Delete", "/TN", TaskName, "/F") != 0 && Schtasks("/Query", "/TN", TaskName) == 0)
-            throw new InvalidOperationException("Windows didn't remove the daily backup schedule.");
+            throw new InvalidOperationException("Windows didn't remove the backup schedule.");
     }
 
     private int Schtasks(params string[] args) => runner.Run(Path.Combine(Environment.SystemDirectory, "schtasks.exe"), args, CancellationToken.None).ExitCode;

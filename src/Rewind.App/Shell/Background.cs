@@ -1,0 +1,201 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using Rewind.Core.Backup;
+using Rewind.Core.Service;
+using Rewind.Core.Storage;
+using Forms = System.Windows.Forms;
+
+namespace Rewind.App.Shell;
+
+/// <summary>Rewind without its window: an icon near the clock that makes the automatic backups. Windows starts it at sign-in.</summary>
+internal sealed class Background : IDisposable
+{
+    private static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(10), Later = TimeSpan.FromHours(1), Answer = TimeSpan.FromSeconds(60);
+
+    private readonly RewindOptions _options;
+    private readonly RewindService _service;
+    private readonly Forms.NotifyIcon _icon;
+    private readonly Forms.ToolStripItem _backUp, _stopBackup;
+    private readonly CancellationTokenSource _close = new();
+    private CancellationTokenSource? _backup;
+    private TaskCompletionSource _wake = new();
+    private bool _askedFor;
+
+    public static async Task RunAsync()
+    {
+        var options = new RewindOptions();
+        if (QuitMark.IsSet(options)) return;
+        var window = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        Background? background = null;
+        using var claim = options.Background.Claim(() => window.BeginInvoke(() => background?.Close()));
+        if (claim is null) return;
+        using (background = new Background(options)) await background.LoopAsync();
+    }
+
+    private Background(RewindOptions options)
+    {
+        _options = options;
+        _service = new RewindService(options);
+        using var picture = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/rewind.ico")).Stream;
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Open Rewind", null, (_, _) => OpenWindow());
+        _backUp = menu.Items.Add("Back up now", null, (_, _) => Ask());
+        _stopBackup = menu.Items.Add("Stop this backup", null, (_, _) => _backup?.Cancel());
+        _stopBackup.Visible = false;
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("Quit until next sign-in", null, (_, _) =>
+        {
+            QuitMark.Set(_options);
+            _backup?.Cancel();
+            Close();
+        });
+        _icon = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(picture, Forms.SystemInformation.SmallIconSize), Text = "Rewind", ContextMenuStrip = menu, Visible = true };
+        _icon.MouseClick += (_, click) => { if (click.Button == Forms.MouseButtons.Left) OpenWindow(); };
+    }
+
+    private void Close()
+    {
+        _close.Cancel();
+        _wake.TrySetResult();
+    }
+
+    private void Ask()
+    {
+        _askedFor = true;
+        _wake.TrySetResult();
+    }
+
+    private async Task LoopAsync()
+    {
+        // Signing in is busy enough without a backup starting at once.
+        var pause = TimeSpan.FromMinutes(2);
+        while (true)
+        {
+            await Task.WhenAny(_wake.Task, Task.Delay(pause));
+            _wake = new TaskCompletionSource();
+            if (_close.IsCancellationRequested) return;
+            try { pause = await CheckAsync(); }
+            catch (Exception e)
+            {
+                Log("Check failed: " + e.Message);
+                pause = CheckEvery;
+            }
+        }
+    }
+
+    /// <returns>How long to wait before looking again.</returns>
+    private async Task<TimeSpan> CheckAsync()
+    {
+        var askedFor = _askedFor;
+        _askedFor = false;
+        if (!askedFor)
+        {
+            if (!await Task.Run(_service.IsBackupDue)) return CheckEvery;
+            // Never over a game, a film or a presentation.
+            if (Screen.IsTaken()) return TimeSpan.FromMinutes(5);
+            var where = (await Task.Run(_service.Status)).Destination ?? "your drive";
+            if (!await PromptWindow.AskAsync(where, Answer, _close.Token)) return Later;
+        }
+        return await BackUpAsync(askedFor) ? CheckEvery : Later;
+    }
+
+    private async Task<bool> BackUpAsync(bool askedFor)
+    {
+        using var backup = _backup = new CancellationTokenSource();
+        (_backUp.Enabled, _stopBackup.Visible) = (false, true);
+        try
+        {
+            var progress = new Progress<BackupProgress>(Show);
+            await Task.Run(() => _service.BackUpNow(progress, backup.Token));
+            Log("Backup finished.");
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            Log("Backup stopped.");
+            return false;
+        }
+        catch (Exception e)
+        {
+            Log("Backup failed: " + e.Message);
+            // The window is already making one, so there is nothing to worry anybody about.
+            if (e is BackupInUseException && !askedFor) return true;
+            if (await PromptWindow.TellAsync(e.Message)) OpenWindow();
+            return false;
+        }
+        finally
+        {
+            _backup = null;
+            (_backUp.Enabled, _stopBackup.Visible) = (true, false);
+            _icon.Text = "Rewind";
+        }
+    }
+
+    private void Show(BackupProgress progress)
+    {
+        if (_backup is not null)
+            _icon.Text = progress.BytesTotal > 0 ? $"Rewind is backing up: {100.0 * progress.BytesDone / progress.BytesTotal:0}%" : "Rewind is backing up";
+    }
+
+    private static void OpenWindow()
+    {
+        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception) { } // The person said no to Windows' question.
+    }
+
+    private void Log(string text)
+    {
+        try
+        {
+            if (!ProtectedFolder.IsTrusted(_options.StateFolder)) return;
+            var file = Path.Combine(_options.StateFolder, "log.txt");
+            if (File.Exists(file) && new FileInfo(file).Length > 1_000_000) File.Delete(file);
+            File.AppendAllText(file, $"{DateTime.Now:yyyy-MM-dd HH:mm}  {text}{Environment.NewLine}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    public void Dispose()
+    {
+        _icon.Visible = false;
+        _icon.Dispose();
+    }
+
+    private static class Screen
+    {
+        [DllImport("shell32.dll")]
+        private static extern int SHQueryUserNotificationState(out int state);
+
+        /// <summary>True during a full-screen app, a game or a presentation.</summary>
+        public static bool IsTaken() => SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
+    }
+}
+
+/// <summary>Remembers that the person chose Quit, because Windows would otherwise start Rewind again within the hour.
+/// It counts until they sign in again or restart.</summary>
+internal static class QuitMark
+{
+    private static string PathIn(RewindOptions options) => Path.Combine(options.StateFolder, RewindService.QuitFile);
+
+    public static void Set(RewindOptions options)
+    {
+        try { File.WriteAllText(PathIn(options), FormattableString.Invariant($"{Process.GetCurrentProcess().SessionId} {Started()}")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    public static bool IsSet(RewindOptions options)
+    {
+        try
+        {
+            return File.ReadAllText(PathIn(options)).Split(' ') is [var session, var started]
+                && session == Process.GetCurrentProcess().SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                && long.TryParse(started, out var minutes) && Math.Abs(minutes - Started()) <= 2;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>When Windows started, in minutes. It moves a little when the clock is corrected.</summary>
+    private static long Started() => (DateTime.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64)).Ticks / TimeSpan.TicksPerMinute;
+}

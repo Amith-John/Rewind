@@ -47,6 +47,19 @@ public static class ProtectedFolder
         if (!IsTrusted(folder)) throw new InvalidOperationException("Rewind couldn't make a safe place for its settings. Start it as administrator.");
     }
 
+    /// <summary>Only administrators and Windows may even look inside. The folder above must already be trusted.</summary>
+    public static void MakePrivate(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var security = new DirectorySecurity();
+        security.SetOwner(Administrators);
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (var who in new[] { Administrators, Windows })
+            security.AddAccessRule(new(who, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(folder).SetAccessControl(security);
+    }
+
     private static bool IsSafe(SecurityIdentifier who) => who == Administrators || who == Windows
         || who.Value == "S-1-3-0" // "Creator owner" only affects things made inside, and only administrators can make them.
         || who.Value.StartsWith("S-1-5-80-", StringComparison.Ordinal); // Windows' own services.

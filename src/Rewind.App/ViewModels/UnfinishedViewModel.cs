@@ -11,7 +11,20 @@ public sealed class UnfinishedViewModel : ObservableObject
 
     public UnfinishedViewModel(MainViewModel main)
     {
-        ContinueCommand = new AsyncCommand(() => main.ShowRestoreAsync(_selection!), () => _selection is not null);
+        ContinueCommand = new AsyncCommand(async () =>
+        {
+            try
+            {
+                // After a restart the .rewind file, or a drive on a PC without its own backups, has to be opened again.
+                if (await Task.Run(main.Host.Service.UnfinishedNeeds) is { } place && !await main.OpenBackupsAsync(place)) return;
+            }
+            catch (Exception e)
+            {
+                Problem = "The backup this restore came from couldn't be opened. " + e.Message;
+                return;
+            }
+            await main.ShowRestoreAsync(_selection!);
+        }, () => _selection is not null);
         ForgetCommand = new AsyncCommand(async () =>
         {
             try

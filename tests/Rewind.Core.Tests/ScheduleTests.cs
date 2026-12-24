@@ -37,27 +37,27 @@ public sealed class ScheduleTests : IDisposable
     {
         var folder = Path.Combine(_temp.Path, "not yet there");
         var id = Guid.NewGuid();
-        new AppConfig(id, @"E:\", [@"D:\Fotos\Año nuevo", @"D:\写真"], true).Save(folder);
+        new AppConfig(id, @"E:\", [@"D:\Fotos\Año nuevo", @"D:\写真"], 24).Save(folder);
         var loaded = AppConfig.Load(folder)!;
         Assert.Equal(id, loaded.RepositoryId);
         Assert.Equal(@"E:\", loaded.LastDestination);
         Assert.Equal([@"D:\Fotos\Año nuevo", @"D:\写真"], loaded.ExtraFolders);
-        Assert.True(loaded.Daily);
+        Assert.Equal(24, loaded.EveryHours);
         Assert.Equal(["config.json"], Directory.GetFiles(folder).Select(Path.GetFileName));
     }
 
     [Fact]
     public void Config_save_replaces_the_old_one()
     {
-        new AppConfig(Guid.NewGuid(), @"E:\", [], true).Save(_temp.Path);
-        new AppConfig(Guid.NewGuid(), @"F:\", [], false).Save(_temp.Path);
+        new AppConfig(Guid.NewGuid(), @"E:\", [], 24).Save(_temp.Path);
+        new AppConfig(Guid.NewGuid(), @"F:\", [], 0).Save(_temp.Path);
         Assert.Equal(@"F:\", AppConfig.Load(_temp.Path)!.LastDestination);
     }
 
     [Fact]
     public void Config_without_extra_folders_loads_an_empty_list()
     {
-        _temp.File("config.json", $$"""{"RepositoryId":"{{Guid.NewGuid()}}","LastDestination":"E:\\","Daily":true}""");
+        _temp.File("config.json", $$"""{"RepositoryId":"{{Guid.NewGuid()}}","LastDestination":"E:\\","EveryHours":24}""");
         Assert.Empty(AppConfig.Load(_temp.Path)!.ExtraFolders);
     }
 
@@ -78,7 +78,7 @@ public sealed class ScheduleTests : IDisposable
     [Fact]
     public void Config_in_use_loads_as_null()
     {
-        new AppConfig(Guid.NewGuid(), @"E:\", [], true).Save(_temp.Path);
+        new AppConfig(Guid.NewGuid(), @"E:\", [], 24).Save(_temp.Path);
         using var held = new FileStream(Path.Combine(_temp.Path, "config.json"), FileMode.Open, FileAccess.Read, FileShare.None);
         Assert.Null(AppConfig.Load(_temp.Path));
     }
@@ -132,10 +132,20 @@ public sealed class ScheduleTests : IDisposable
     [InlineData(0, false)]
     [InlineData(-1, true)]
     public void Due_after_a_day_or_when_the_clock_was_wrong(int hoursAgo, bool due) =>
-        Assert.Equal(due, BackupSchedule.IsDue(Now.AddHours(-hoursAgo), Now));
+        Assert.Equal(due, BackupSchedule.IsDue(Now.AddHours(-hoursAgo), Now, TimeSpan.FromHours(24)));
+
+    [Theory]
+    [InlineData(1, 58, true)] // the hourly check never lands on the exact second
+    [InlineData(1, 30, false)]
+    [InlineData(6, 5 * 60, false)]
+    [InlineData(6, 6 * 60, true)]
+    [InlineData(72, 71 * 60, false)]
+    [InlineData(72, 72 * 60, true)]
+    public void Follows_the_chosen_interval(int everyHours, int minutesAgo, bool due) =>
+        Assert.Equal(due, BackupSchedule.IsDue(Now.AddMinutes(-minutesAgo), Now, TimeSpan.FromHours(everyHours)));
 
     [Fact]
-    public void Due_when_there_is_no_backup() => Assert.True(BackupSchedule.IsDue(null, Now));
+    public void Due_when_there_is_no_backup() => Assert.True(BackupSchedule.IsDue(null, Now, TimeSpan.FromHours(24)));
 
     private static string[] Names(XElement element) => [.. element.Elements().Select(e => e.Name.LocalName)];
 
@@ -157,7 +167,7 @@ public sealed class ScheduleTests : IDisposable
         // triggerBaseType is an ordered sequence, followed by what the trigger type adds
         Assert.Equal(["Enabled", "UserId", "Delay"], Names(logon));
         Assert.Equal(Sid, Value(logon, "UserId"));
-        Assert.Equal("PT5M", Value(logon, "Delay"));
+        Assert.Equal("PT1M", Value(logon, "Delay"));
         var time = triggers.Element(Ns + "TimeTrigger")!;
         Assert.Equal(["Enabled", "StartBoundary", "Repetition"], Names(time));
         Assert.True(DateTime.Parse(Value(time, "StartBoundary"), System.Globalization.CultureInfo.InvariantCulture) < Now);
@@ -184,7 +194,7 @@ public sealed class ScheduleTests : IDisposable
         var exec = actions.Element(Ns + "Exec")!;
         Assert.Equal(["Command", "Arguments"], Names(exec));
         Assert.Equal(Exe, Value(exec, "Command"));
-        Assert.Equal("--scheduled", Value(exec, "Arguments"));
+        Assert.Equal("--background", Value(exec, "Arguments"));
     }
 
     [Fact]
@@ -209,7 +219,7 @@ public sealed class ScheduleTests : IDisposable
     {
         var runner = new FakeRunner(1);
         var error = Assert.Throws<InvalidOperationException>(() => new BackupSchedule(runner).Register(Exe, Sid));
-        Assert.Equal("Windows didn't accept the daily backup schedule.", error.Message);
+        Assert.Equal("Windows didn't accept the backup schedule.", error.Message);
         Assert.False(File.Exists(runner.Calls[0].Args[4]));
     }
 
@@ -255,6 +265,6 @@ public sealed class ScheduleTests : IDisposable
     public void Remove_says_so_when_the_task_is_still_there()
     {
         var error = Assert.Throws<InvalidOperationException>(() => new BackupSchedule(new FakeRunner(1, 0)).Remove());
-        Assert.Equal("Windows didn't remove the daily backup schedule.", error.Message);
+        Assert.Equal("Windows didn't remove the backup schedule.", error.Message);
     }
 }

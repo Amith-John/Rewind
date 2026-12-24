@@ -156,6 +156,19 @@ public sealed partial class UndoStore(string folder)
 
     partial void UndoRegistry();
 
+    /// <summary>Links above these are part of how the PC is set up. Anything below them may have been swapped since the restore.</summary>
+    private static readonly string[] KnownPlaces =
+    [
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+    ];
+
+    private static void RefuseLinks(string path)
+    {
+        var root = KnownPlaces.FirstOrDefault(place => place.Length > 0 && Rewind.Core.Paths.PathTokens.IsSameOrInside(path, place)) ?? Path.GetPathRoot(path)!;
+        for (var parent = Path.GetDirectoryName(path); parent?.Length > root.Length; parent = Path.GetDirectoryName(parent))
+            if (SafeFiles.KindOf(parent) == ItemKind.Link) throw new IOException("Its folder is now a link to another place.");
+    }
+
     private void UndoFiles(List<(string Item, Exception Error)> failures)
     {
         var state = LoadFiles();
@@ -190,6 +203,7 @@ public sealed partial class UndoStore(string folder)
         {
             try
             {
+                RefuseLinks(line.Path);
                 if (undo()) AppendFile(new FileLine(FileStep.Undone, line.Id, line.Path), flush: false);
             }
             catch (Exception e) { failures.Add((line.Path, e)); }

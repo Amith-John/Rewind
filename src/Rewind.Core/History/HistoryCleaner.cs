@@ -8,7 +8,7 @@ public sealed class HistoryCleaner(Repository repo)
     /// <summary>The backup just made, which must stay even if the clock says an older one is newer.</summary>
     public string? Protect { get; set; }
 
-    private const double LowSpace = 0.05;
+    internal const double LowSpace = 0.05;
     private static readonly IReadOnlySet<string> Nothing = new HashSet<string>();
 
     /// <summary>Applies the normal history rules.</summary>
@@ -82,7 +82,8 @@ public sealed class HistoryCleaner(Repository repo)
                 foreach (var file in snapshot.Files) used.UnionWith(file.Pieces);
             }
         }
-        catch (DamagedSnapshotException) { return null; }
+        // An unreadable record may only be a hiccup of the drive, so nothing is deleted while it lasts.
+        catch (Exception e) when (e is DamagedSnapshotException or IOException or UnauthorizedAccessException) { return null; }
         return used;
     }
 }

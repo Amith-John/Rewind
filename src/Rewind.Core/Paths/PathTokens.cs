@@ -27,6 +27,8 @@ public sealed class PathTokens(string userProfile, string programData)
             throw new InvalidDataException($"Unsafe path in backup: {portable}");
         if (IsSameOrInside(portable, Profile)) return UserProfile + portable[Profile.Length..];
         if (IsSameOrInside(portable, Data)) return ProgramData + portable[Data.Length..];
+        if (portable.StartsWith(@"\\", StringComparison.Ordinal) && portable.Split('\\') is [_, _, { Length: > 0 } server, { Length: > 0 }, ..]
+            && server is not ("?" or ".")) return portable;
         if (portable.Length >= 3 && char.IsAsciiLetter(portable[0]) && portable[1] == ':' && portable[2] == '\\') return portable;
         throw new InvalidDataException($"Unknown path in backup: {portable}");
     }

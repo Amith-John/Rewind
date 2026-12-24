@@ -1,6 +1,7 @@
 using Rewind.App.Mvvm;
 using Rewind.Core.Restore;
 using Rewind.Core.Service;
+using Rewind.Core.Storage;
 
 namespace Rewind.App.ViewModels;
 
@@ -35,6 +36,43 @@ public sealed class MainViewModel(Host host) : ObservableObject
             ? new TimelineViewModel(this)
             : new WelcomeViewModel(this) { Message = problem };
         await ShowAsync(home);
+    }
+
+    /// <summary>Opens backups on a drive or in a .rewind file to restore from, asking for a password if one is needed.
+    /// False when the person changed their mind.</summary>
+    public async Task<bool> OpenBackupsAsync(string place)
+    {
+        var info = await Task.Run(() => Host.Service.Inspect(place));
+        if (!await WithPasswordAsync(info.Backups == BackupsHere.NeedsPassword, password => Host.Service.OpenBackups(place, password))) return false;
+        RestoreOnly = true;
+        return true;
+    }
+
+    /// <summary>Runs something that may need the password of an encrypted backup, asking again while it is wrong.</summary>
+    public async Task<bool> WithPasswordAsync(bool isNeeded, Action<string?> work)
+    {
+        var message = "This backup is encrypted. Type its password, or the recovery key you saved when you made it.";
+        while (true)
+        {
+            string? password = null;
+            if (isNeeded && (password = Host.Dialogs.AskPassword("Password", message)) is null) return false;
+            try
+            {
+                await Task.Run(() => work(password));
+                return true;
+            }
+            catch (WrongPasswordException e) when (isNeeded) { message = e.Message + " Try again."; }
+        }
+    }
+
+    /// <summary>For a .rewind file that was double-clicked.</summary>
+    public async Task OpenFileAsync(string file)
+    {
+        string? problem = null;
+        try { await OpenBackupsAsync(file); }
+        catch (Exception e) { problem = e.Message; }
+        await ShowHomeAsync();
+        if (problem is not null) Current!.Message = problem;
     }
 
     public Task ShowSetupAsync(SetupMode mode) => ShowAsync(new SetupViewModel(this, mode));

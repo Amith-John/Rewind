@@ -21,25 +21,44 @@ internal sealed partial class RegistryUndo(string folder, RegistryAccess registr
         var path = RegistryRules.Normalise(keyPath);
         if (path is null || !RegistryRules.IsUserKey(path)) throw new ArgumentException("Only your own settings can be changed.", nameof(keyPath));
 
-        var name = Convert.ToHexString(SHA256.HashData(Encoding.Unicode.GetBytes(path.ToUpperInvariant())));
+        var name = NameFor(path);
         var files = SavedFiles();
         if (files.Any(file => file.Name == name)) return;
 
+        var number = files.Count == 0 ? 1 : files[0].Number + 1;
+        Write(Read(path), Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"registry-{number:D6}-{name}.json")));
+    }
+
+    /// <summary>Remembers how the restore left a key.</summary>
+    public void SaveAfter(string keyPath)
+    {
+        var path = RegistryRules.Normalise(keyPath);
+        if (path is not null && RegistryRules.IsUserKey(path)) Write(Read(path), AfterFile(path));
+    }
+
+    private string AfterFile(string path) => Path.Combine(folder, $"registry-after-{NameFor(path)}.json");
+
+    private static string NameFor(string path) => Convert.ToHexString(SHA256.HashData(Encoding.Unicode.GetBytes(path.ToUpperInvariant())));
+
+    private SavedKey Read(string path)
+    {
         var keys = new List<RegistryKeyDump>();
         var unreadable = new List<string>();
         // Everything below a main key would be half of Windows, and putting that back days later would do harm.
         var onlyValues = RegistryRules.IsMainKey(path);
         var existed = registry.Walk(path, at => !onlyValues || at == path, keys.Add, unreadable.Add);
+        return new SavedKey(path, existed, unreadable, keys);
+    }
 
+    private void Write(SavedKey saved, string target)
+    {
         Directory.CreateDirectory(folder);
-        var number = files.Count == 0 ? 1 : files[0].Number + 1;
-        var target = Path.Combine(folder, string.Create(CultureInfo.InvariantCulture, $"registry-{number:D6}-{name}.json"));
         using (var file = new FileStream(target + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            JsonSerializer.Serialize(file, new SavedKey(path, existed, unreadable, keys), RegistryJson.Options);
+            JsonSerializer.Serialize(file, saved, RegistryJson.Options);
             file.Flush(flushToDisk: true);
         }
-        File.Move(target + ".tmp", target);
+        File.Move(target + ".tmp", target, overwrite: true);
         // Once more under the final name, so the renaming has reached the disk too before anything changes.
         using var renamed = File.OpenHandle(target, FileMode.Open, FileAccess.Write);
         RandomAccess.FlushToDisk(renamed);
@@ -62,7 +81,13 @@ internal sealed partial class RegistryUndo(string folder, RegistryAccess registr
         var problems = new List<(string Where, Exception Why)>();
         foreach (var (_, _, file) in SavedFiles())
         {
-            try { PutBack(Load(file), (where, why) => problems.Add((where, why))); }
+            try
+            {
+                var saved = Load(file);
+                void Failed(string where, Exception why) => problems.Add((where, why));
+                if (File.Exists(AfterFile(saved.Path))) PutBackOwnChanges(saved, Load(AfterFile(saved.Path)), Failed);
+                else PutBack(saved, Failed);
+            }
             catch (Exception e) when (RegistryAccess.IsRefusal(e) || e is InvalidDataException) { problems.Add((Path.GetFileName(file), e)); }
         }
         if (problems.Count == 0) return;
@@ -81,6 +106,41 @@ internal sealed partial class RegistryUndo(string folder, RegistryAccess registr
             || !saved.Keys.All(key => RegistryDump.IsSound(key) && PathTokens.IsSameOrInside(key.Path, saved.Path)))
             throw new InvalidDataException("A saved copy of the settings is damaged.");
         return saved;
+    }
+
+    /// <summary>Reverts only what still holds what the restore wrote. Anything changed since, by the user or an app, stays.</summary>
+    private void PutBackOwnChanges(SavedKey before, SavedKey after, Action<string, Exception> failed)
+    {
+        static Dictionary<string, Dictionary<string, RegistryValueDump>> ByName(SavedKey state) => state.Keys.ToDictionary(key => key.Path,
+            key => key.Values.ToDictionary(value => value.Name, StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+        static bool Same(RegistryValueDump? a, RegistryValueDump? b) => a?.Kind == b?.Kind && a?.Data == b?.Data;
+
+        var (old, written) = (ByName(before), ByName(after));
+        // Deepest first, so keys the restore added are empty by the time they are looked at.
+        foreach (var path in written.Keys.OrderByDescending(path => path.Length))
+        {
+            var wasThere = old.TryGetValue(path, out var oldValues);
+            oldValues ??= [];
+            var names = written[path].Keys.Union(oldValues.Keys, StringComparer.OrdinalIgnoreCase)
+                .Where(name => !Same(oldValues.GetValueOrDefault(name), written[path].GetValueOrDefault(name))).ToList();
+            try
+            {
+                using (var exists = registry.Open(path)) if (exists is null) continue;
+                using (var key = registry.Open(path, write: true)!)
+                {
+                    var now = new Dictionary<string, RegistryValueDump>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var value in registry.ReadValues(key)) now[value.Name] = value;
+                    foreach (var name in names.Where(name => Same(now.GetValueOrDefault(name), written[path].GetValueOrDefault(name))))
+                    {
+                        if (oldValues.TryGetValue(name, out var value)) registry.SetValue(key, value);
+                        else registry.DeleteValue(key, name);
+                    }
+                    if (wasThere || RegistryRules.IsMainKey(path) || registry.ReadValues(key).Count > 0 || registry.SubkeyNames(key).Count > 0) continue;
+                }
+                registry.DeleteTree(path, failed);
+            }
+            catch (Exception e) when (RegistryAccess.IsRefusal(e)) { failed(path, e); }
+        }
     }
 
     private void PutBack(SavedKey saved, Action<string, Exception> failed)

@@ -7,12 +7,19 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>Rewind</AssemblyName>
     <RootNamespace>Rewind.App</RootNamespace>
     <ApplicationIcon>Assets\rewind.ico</ApplicationIcon>
     <ApplicationManifest>app.debug.manifest</ApplicationManifest>
     <ApplicationManifest Condition="'$(Configuration)' == 'Release'">app.manifest</ApplicationManifest>
   </PropertyGroup>
+
+  <!-- Windows Forms is only used for the icon near the clock. Its names clash with WPF's. -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\rewind.ico;Assets\rewind.png" />

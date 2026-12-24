@@ -39,7 +39,8 @@ public sealed class FileScannerTests : IDisposable
     [InlineData(@"%USERPROFILE%\AppData\Local\Rewind")]
     [InlineData(@"%USERPROFILE%\NTUSER.DAT")]
     [InlineData(@"%USERPROFILE%\ntuser.dat.LOG1")]
-    [InlineData(@"%PROGRAMDATA%\Microsoft\Windows")]
+    [InlineData(@"%PROGRAMDATA%\Microsoft\Windows\WER")]
+    [InlineData(@"%PROGRAMDATA%\Microsoft\Crypto")]
     [InlineData(@"%PROGRAMDATA%\Package Cache")]
     [InlineData(@"%USERPROFILE%\.cache\huggingface\hub")]
     public void Excluded(string path) => Assert.True(ExclusionRules.Default().IsExcluded(path));
@@ -51,6 +52,7 @@ public sealed class FileScannerTests : IDisposable
     [InlineData(@"%USERPROFILE%\.ssh\config")]
     [InlineData(@"%USERPROFILE%\Documents\NTUSER.DAT")]
     [InlineData(@"%PROGRAMDATA%\Foo\settings.ini")]
+    [InlineData(@"%PROGRAMDATA%\Microsoft\Windows\Start Menu\Programs\Ansys\a.lnk")]
     public void Kept(string path) => Assert.False(ExclusionRules.Default().IsExcluded(path));
 
     [Fact]

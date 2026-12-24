@@ -7,7 +7,7 @@ namespace Rewind.Core.Restore;
 public enum OverwriteRule { KeepNewer, AlwaysReplace }
 
 /// <summary>Puts files back. Each one is built beside its target and checked before the old version is saved and replaced.</summary>
-public sealed class FileRestorer(Repository repo, PathTokens tokens, UndoStore undo)
+public sealed class FileRestorer(IBackupSource repo, PathTokens tokens, UndoStore undo)
 {
     private const string Damaged = "Damaged in the backup";
     private const string BadPlace = "Its location in the backup isn't valid";
@@ -90,7 +90,7 @@ public sealed class FileRestorer(Repository repo, PathTokens tokens, UndoStore u
                 item = place.Target;
                 restore(place);
             }
-            catch (Exception e) when (e is not OperationCanceledException and not RefusedException && !File.Exists(Path.Combine(repo.Folder, "repo.json")))
+            catch (Exception e) when (e is not OperationCanceledException and not RefusedException && !repo.IsReachable)
             {
                 throw new DestinationLostException("The backup drive was disconnected. Connect it and try again.", e);
             }
@@ -170,7 +170,7 @@ public sealed class FileRestorer(Repository repo, PathTokens tokens, UndoStore u
 
     private byte[] Read(string hash)
     {
-        try { return repo.Objects.Get(hash); }
+        try { return repo.Get(hash); }
         catch (Exception e) when (e is ArgumentException or NullReferenceException) { throw new DamagedPieceException(hash); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new BackupUnreadableException(e); }
     }
@@ -209,10 +209,11 @@ public sealed class FileRestorer(Repository repo, PathTokens tokens, UndoStore u
         var local = tokens.ToLocal(entry.Path);
         var root = PathTokens.IsSameOrInside(local, tokens.UserProfile) ? tokens.UserProfile
             : PathTokens.IsSameOrInside(local, tokens.ProgramData) ? tokens.ProgramData
-            : local[..3];
+            : local[0] == '\\' ? string.Join('\\', local.Split('\\').Take(4)) + "\\" : local[..3];
         if (otherFolder is not null)
         {
-            var inside = entry.Path[0] != '%' ? $@"{entry.Path[0]}\{entry.Path[3..]}"
+            var inside = entry.Path[0] == '\\' ? entry.Path[2..]
+                : entry.Path[0] != '%' ? $@"{entry.Path[0]}\{entry.Path[3..]}"
                 : entry.Path.StartsWith("%PROGRAMDATA%", StringComparison.OrdinalIgnoreCase) ? "ProgramData" + entry.Path["%PROGRAMDATA%".Length..]
                 : entry.Path["%USERPROFILE%".Length..].TrimStart('\\');
             local = inside.Length == 0 ? otherFolder : Path.Join(otherFolder, inside);

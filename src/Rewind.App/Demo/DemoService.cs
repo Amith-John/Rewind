@@ -12,7 +12,7 @@ public sealed class DemoService : IRewindService
     private readonly int _step;
     private readonly bool _disconnected;
     private string? _destination;
-    private bool _daily = true;
+    private int _everyHours = 72;
     private RestoreSelection? _unfinished;
     private readonly List<DateTime> _backups;
     private readonly List<UndoPoint> _undo = [];
@@ -45,7 +45,7 @@ public sealed class DemoService : IRewindService
     private void Pause(int times = 1) => Thread.Sleep(_step * times);
 
     public ServiceStatus Status() => new(_destination, _destination is not null && !_disconnected, 1433 * GB, 1863 * GB,
-        _destination is null || _backups.Count == 0 ? null : _backups.Max(), _daily);
+        _destination is null || _backups.Count == 0 ? null : _backups.Max(), _everyHours);
 
     public IReadOnlyList<DestinationChoice> FindDestinations()
     {
@@ -61,19 +61,50 @@ public sealed class DemoService : IRewindService
     public string? WhyNotUsable(string destination) =>
         destination.StartsWith("C:", StringComparison.OrdinalIgnoreCase) ? "Choose a drive other than the one Windows is on." : null;
 
-    public void SetUp(string destination, IReadOnlyList<string> extraFolders, bool daily)
+    private const string PretendRecoveryKey = "7K2M-QX9D-4HTV-B6NE-0RWP-J3GA-5YCS-8ZF1";
+    private string? _file;
+
+    public NewKey MakeKey(string password) => NewKey.Make(password) with { RecoveryKey = PretendRecoveryKey };
+    public string? UnfinishedNeeds() => null;
+
+    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, Rewind.Core.Schedule.CopyChoices? copies = null, string? password = null, NewKey? newKey = null)
     {
         Pause(3);
-        (_destination, _daily) = (destination, daily);
+        (_destination, _everyHours) = (destination, everyHours);
     }
 
-    public void OpenBackups(string destination)
+    public PlaceInfo Inspect(string place) => new(place is @"E:\" || (_file is not null && place == _file) ? BackupsHere.Open : BackupsHere.None, false);
+    public void CheckPassword(string file, string password) { }
+    public string? LastSavedFile() => _file;
+
+    public SavedFile SaveToFile(string path, string? password, NewKey? newKey, IProgress<BackupProgress> progress, CancellationToken cancel)
+    {
+        Pretend(progress, cancel);
+        var isNew = _file != path;
+        _file = path;
+        return new SavedFile(isNew ? _backups.Count : 0, 0);
+    }
+
+    public IReadOnlyList<CopyableApp> FindCopyableApps()
+    {
+        Pause(8);
+        return [new("Ansys 2026 R1", @"C:\Program Files\ANSYS Inc", 85_441_335_289, true, null),
+            new("Paint Studio", @"C:\Program Files\Paint Studio", 1_240_000_000, false, "It runs a background service, so a copy may not work.")];
+    }
+
+    public void OpenBackups(string destination, string? password = null)
     {
         Pause(3);
         _destination = destination;
     }
 
     public void BackUpNow(IProgress<BackupProgress> progress, CancellationToken cancel)
+    {
+        Pretend(progress, cancel);
+        _backups.Add(DateTime.UtcNow);
+    }
+
+    private void Pretend(IProgress<BackupProgress> progress, CancellationToken cancel)
     {
         progress.Report(new BackupProgress(0, 0, "Looking through your files..."));
         cancel.WaitHandle.WaitOne(_step * 10);
@@ -90,7 +121,6 @@ public sealed class DemoService : IRewindService
             cancel.WaitHandle.WaitOne(_step * 2);
             cancel.ThrowIfCancellationRequested();
         }
-        _backups.Add(DateTime.UtcNow);
     }
 
     public IReadOnlyList<SnapshotInfo> Timeline() => [.. _backups.OrderDescending().Select(time => new SnapshotInfo(IdFor(time), time))];
@@ -196,6 +226,7 @@ public sealed class DemoService : IRewindService
     public RestoreSelection? Unfinished() => _unfinished;
     public void ForgetUnfinished() => _unfinished = null;
     public IReadOnlyList<UndoPoint> UndoPoints() => _undo;
+    public UndoPoint? LastRestore() => _undo.MaxBy(point => point.TakenUtc);
 
     public void Undo(UndoPoint point)
     {

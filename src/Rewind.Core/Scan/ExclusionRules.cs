@@ -32,6 +32,8 @@ public sealed class ExclusionRules
     private const string WindowsArea = Local + @"\Microsoft\Windows";
     private const string FontsFolder = WindowsArea + @"\Fonts";
 
+    public const string StartMenu = ProgramData + @"\Microsoft\Windows\Start Menu\Programs";
+
     private ExclusionRules() { }
 
     public static ExclusionRules Default() => new();
@@ -39,6 +41,8 @@ public sealed class ExclusionRules
     public bool IsExcluded(string portablePath)
     {
         if (portablePath.StartsWith(Profile + @"\NTUSER.", StringComparison.OrdinalIgnoreCase)) return true;
+        // Start menu entries are kept for apps that are copied whole. They sit deep inside an area that is otherwise skipped.
+        if (PathTokens.IsSameOrInside(StartMenu, portablePath) && portablePath.Length > ProgramData.Length || PathTokens.IsSameOrInside(portablePath, StartMenu)) return false;
         if (Folders.Any(folder => PathTokens.IsSameOrInside(portablePath, folder))) return true;
         if (portablePath.Length > WindowsArea.Length
             && PathTokens.IsSameOrInside(portablePath, WindowsArea)

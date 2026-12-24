@@ -27,6 +27,16 @@ public sealed class RetentionTests : IDisposable
     }
 
     [Fact]
+    public void Hourly_backups_are_thinned_to_one_a_day_after_a_day()
+    {
+        var all = Enumerable.Range(0, 24 * 10).Select(hour => At(Now.AddHours(-hour))).ToList();
+        var keep = RetentionPolicy.ToKeep(all, Now);
+        Assert.All(all.Take(25), snapshot => Assert.Contains(snapshot.Item1, keep));
+        Assert.All(all.Skip(25).GroupBy(snapshot => snapshot.Item2.Date), day => Assert.Contains(day.MaxBy(snapshot => snapshot.Item2).Item1, keep));
+        Assert.InRange(keep.Count, 34, 36);
+    }
+
+    [Fact]
     public void Newest_snapshot_is_always_kept() =>
         Assert.Single(RetentionPolicy.ToKeep([At(Now.AddYears(-1))], Now));
 

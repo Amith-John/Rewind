@@ -134,16 +134,20 @@ public static class RegistryDump
                 report.Kept.Add(new ReportLine(asked, "The backup has no settings for this"));
                 continue;
             }
+            var savedFirst = KeysToSaveFirst(path, keys).ToList();
             try
             {
-                foreach (var key in KeysToSaveFirst(path, keys)) undo.SaveRegistry(key);
+                foreach (var key in savedFirst) undo.SaveRegistry(key);
             }
             catch (Exception)
             {
                 report.Failed.Add(new ReportLine(asked, "Left as it was, because the current settings couldn't be saved first"));
                 continue;
             }
-            if (WriteAll(keys, undo.RegistryRoot, text => tokens.RewriteText(text, oldProfile)))
+            var complete = WriteAll(keys, undo.RegistryRoot, text => tokens.RewriteText(text, oldProfile));
+            try { undo.RecordRegistryResult(savedFirst); }
+            catch (Exception e) when (RegistryAccess.IsRefusal(e)) { } // Undo then falls back to putting everything back exactly.
+            if (complete)
                 report.Restored.Add(new ReportLine(asked, "Settings restored"));
             else
                 report.Failed.Add(new ReportLine(asked, "Some of these settings couldn't be written"));

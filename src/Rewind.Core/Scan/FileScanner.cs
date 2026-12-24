@@ -56,6 +56,12 @@ public class FileScanner(ExclusionRules rules, PathTokens tokens, IEnumerable<st
                 return new ScannedItem(path, EntryKind.Link, 0, info.LastWriteTimeUtc, attributes, target);
             }
             if (isFolder) return new ScannedItem(path, EntryKind.Directory, 0, info.LastWriteTimeUtc, attributes, null);
+            // It holds copies of these same files, so including it would make every backup hugely bigger.
+            if (ArchiveFile.IsName(path))
+            {
+                onSkipped(new SkippedItem(path, "Rewind's own backup file"));
+                return null;
+            }
             if ((attributes & CloudOnly) != 0)
             {
                 onSkipped(new SkippedItem(path, "Stored only in the cloud"));

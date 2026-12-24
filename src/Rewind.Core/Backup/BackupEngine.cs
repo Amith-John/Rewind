@@ -25,7 +25,13 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
     private readonly List<SkippedItem> _skipped = [];
     private readonly HashSet<string> _inProgress = [];
     private readonly HistoryCleaner _cleaner = new(repo);
+    private const long SmallFile = 1 << 20;
+    private readonly Lock _gate = new();
+    // Writers share it. Making room takes it alone, so it can't delete a piece that was just written but not yet noted.
+    private readonly ReaderWriterLockSlim _room = new();
+    private int _timesRoomWasMade;
     private long _bytesLeft;
+    private DateTime _started;
 
     /// <summary>Kept in the backup's name, so several PCs can share a drive.</summary>
     public string PcName { get; init; } = Environment.MachineName;
@@ -35,10 +41,13 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
         _skipped.Clear();
         _inProgress.Clear();
         using var _ = OnDrive(repo.Lock);
-        _cleaner.Protect = null;
+        cancel.ThrowIfCancellationRequested();
+        // The start counts, so a long backup doesn't push the next one back.
+        _started = clock.GetUtcNow().UtcDateTime;
+        _cleaner.Protect = OnDrive(NewestGood);
         if (request.Notes is not null) _skipped.AddRange(request.Notes);
         var previous = LoadPrevious();
-        if (OnDrive(() => repo.WasInterrupted)) OnDrive(RemoveHalfWrittenPieces);
+        if (OnDrive(() => repo.WasInterrupted)) OnDrive(DoubtLeftovers);
         OnDrive(repo.BeginWriting);
         var stored = OnDrive(() => repo.Objects.List().ToHashSet());
 
@@ -72,20 +81,31 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
             var portable = tokens.ToPortable(item.FullPath);
             if (item.Kind != EntryKind.File) files.Add(ToEntry(item, portable, []));
             else if (previous.TryGetValue(portable, out var old) && old.Size == item.Size && old.ModifiedUtc == item.ModifiedUtc
-                     && old.Pieces.All(stored.Contains)) files.Add(ToEntry(item, portable, old.Pieces));
+                     && old.Pieces.All(piece => stored.Contains(piece) && !repo.Objects.Suspects.Contains(piece))) files.Add(ToEntry(item, portable, old.Pieces));
             else toCopy.Add(item);
         }
 
         var total = toCopy.Sum(item => item.Size);
         long done = 0;
-        foreach (var item in toCopy)
+        void CopyOne(ScannedItem item, CancellationToken stop)
         {
-            progress?.Report(new BackupProgress(done, total, item.FullPath));
-            _bytesLeft = total - done;
-            if (Copy(item, shadow.Map(item.FullPath), cancel) is { } entry) files.Add(entry);
-            else CheckSource();
-            done += item.Size;
+            lock (_gate)
+            {
+                progress?.Report(new BackupProgress(done, total, item.FullPath));
+                _bytesLeft = total - done;
+            }
+            var entry = Copy(item, shadow.Map(item.FullPath), stop);
+            if (entry is null) CheckSource();
+            lock (_gate)
+            {
+                if (entry is not null) files.Add(entry);
+                done += item.Size;
+            }
         }
+
+        // Small files spend most of their time waiting for the drive, so several go at once. Large ones already keep it busy.
+        InParallel(toCopy.Where(item => item.Size <= SmallFile), CopyOne, cancel);
+        foreach (var item in toCopy.Where(item => item.Size > SmallFile)) CopyOne(item, cancel);
         progress?.Report(new BackupProgress(done, total, ""));
         CheckSource();
 
@@ -111,15 +131,50 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
         return snapshot;
     }
 
+    /// <summary>How many small files are copied at the same time.</summary>
+    public int Workers { get; init; } = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
+
+    private void InParallel(IEnumerable<ScannedItem> items, Action<ScannedItem, CancellationToken> copy, CancellationToken cancel)
+    {
+        if (Workers <= 1)
+        {
+            foreach (var item in items) copy(item, cancel);
+            return;
+        }
+        // One failure stops the others at once.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        Exception? first = null;
+        try
+        {
+            Parallel.ForEach(items, new ParallelOptions { MaxDegreeOfParallelism = Workers, CancellationToken = stop.Token }, item =>
+            {
+                try { copy(item, stop.Token); }
+                catch (Exception e)
+                {
+                    if (e is not OperationCanceledException) Interlocked.CompareExchange(ref first, e, null);
+                    stop.Cancel();
+                }
+            });
+        }
+        catch (OperationCanceledException) { }
+        cancel.ThrowIfCancellationRequested();
+        if (first is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first);
+    }
+
+    private void Skip(SkippedItem item)
+    {
+        lock (_gate) _skipped.Add(item);
+    }
+
     private Dictionary<string, FileEntry> LoadPrevious()
     {
         // This PC's own newest backup is the best match; after a fresh Windows install, any other will do.
-        foreach (var id in OnDrive(repo.ListIds).OrderByDescending(id => Repository.PcOf(id) == Repository.PcOf(Repository.IdFor(default, PcName))))
+        foreach (var id in OnDrive(repo.ListIds).OrderByDescending(IsFromHere))
         {
             try
             {
                 var files = new Dictionary<string, FileEntry>(StringComparer.OrdinalIgnoreCase);
-                foreach (var file in OnDrive(() => repo.Load(id)).Files.Where(file => file.Kind == EntryKind.File)) files[file.Path] = file;
+                foreach (var file in repo.Load(id).Files.Where(file => file.Kind == EntryKind.File)) files[file.Path] = file;
                 return files;
             }
             catch (DamagedSnapshotException e)
@@ -127,13 +182,18 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
                 OnDrive(() => repo.SetAside(id));
                 _skipped.Add(new SkippedItem("An earlier backup", e.Message));
             }
+            catch (IOException) when (File.Exists(Path.Combine(repo.Folder, "repo.json")))
+            {
+                _skipped.Add(new SkippedItem("An earlier backup", $"The backup from {id} couldn't be read. The drive may be failing."));
+            }
         }
         return [];
     }
 
     /// <summary>After a backup was cut short, pieces that no finished backup uses may be empty or cut off.</summary>
-    private void RemoveHalfWrittenPieces()
+    private void DoubtLeftovers()
     {
+        repo.Objects.RemoveTemporary();
         var finished = new HashSet<string>();
         foreach (var id in repo.ListIds())
         {
@@ -143,14 +203,19 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
                 finished.UnionWith(snapshot.RegistryPieces);
                 foreach (var file in snapshot.Files) finished.UnionWith(file.Pieces);
             }
-            catch (DamagedSnapshotException) { }
+            catch (Exception e) when (e is DamagedSnapshotException or IOException) { }
         }
-        foreach (var piece in repo.Objects.List().Where(piece => !finished.Contains(piece)).ToList())
-        {
-            try { repo.Objects.Get(piece); }
-            catch (DamagedPieceException) { repo.Objects.Delete(piece); }
-        }
+        repo.Objects.Suspects.UnionWith(repo.Objects.List().Where(piece => !finished.Contains(piece)));
     }
+
+    /// <summary>This PC's newest backup, leaving out any made while the clock was ahead.</summary>
+    private string? NewestGood()
+    {
+        var latest = clock.GetUtcNow().UtcDateTime.AddMinutes(5);
+        return repo.ListIds().FirstOrDefault(id => IsFromHere(id) && Repository.TimeOf(id) <= latest);
+    }
+
+    private bool IsFromHere(string id) => Repository.PcOf(id) == Repository.PcOf(Repository.IdFor(default, PcName));
 
     private FileEntry? Copy(ScannedItem item, string source, CancellationToken cancel)
     {
@@ -162,11 +227,11 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                _skipped.Add(new SkippedItem(item.FullPath, ReasonFor(e)));
+                Skip(new SkippedItem(item.FullPath, ReasonFor(e)));
                 return null;
             }
         }
-        _skipped.Add(new SkippedItem(item.FullPath, "Kept changing while it was being copied"));
+        Skip(new SkippedItem(item.FullPath, "Kept changing while it was being copied"));
         return null;
     }
 
@@ -210,31 +275,45 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
 
     private string Put(ReadOnlyMemory<byte> piece)
     {
-        var hash = WithRoom(() => repo.Objects.Put(piece.Span));
-        _inProgress.Add(hash);
-        return hash;
+        return WithRoom(() =>
+        {
+            var hash = repo.Objects.Put(piece.Span);
+            lock (_gate) _inProgress.Add(hash);
+            return hash;
+        });
     }
 
     /// <summary>Writes something, dropping the oldest backups if the drive is full and that would be enough.</summary>
     private T WithRoom<T>(Func<T> write)
     {
         var checkedRoom = false;
+        DestinationFullException full;
         while (true)
         {
+            _room.EnterReadLock();
+            var before = _timesRoomWasMade;
             try { return OnDrive(write); }
-            catch (DestinationFullException)
+            catch (DestinationFullException e) { full = e; }
+            finally { _room.ExitReadLock(); }
+
+            _room.EnterWriteLock();
+            try
             {
-                if (!checkedRoom && OnDrive(() => repo.Space().Free + _cleaner.SpaceInOlderBackups(_inProgress)) < _bytesLeft) throw;
+                // Another worker met the same full drive and has just made room, so no more history needs to go yet.
+                if (_timesRoomWasMade != before) continue;
+                if (!checkedRoom && OnDrive(() => repo.Space().Free + _cleaner.SpaceInOlderBackups(_inProgress)) < _bytesLeft) throw full;
                 checkedRoom = true;
-                if (!OnDrive(() => _cleaner.DropOldest(_inProgress))) throw;
+                if (!OnDrive(() => _cleaner.DropOldest(_inProgress))) throw full;
+                _timesRoomWasMade++;
             }
+            finally { _room.ExitWriteLock(); }
         }
     }
 
     private string NewId()
     {
         var taken = OnDrive(repo.ListIds).ToHashSet();
-        var time = clock.GetUtcNow().UtcDateTime;
+        var time = _started;
         while (taken.Contains(Repository.IdFor(time, PcName))) time = time.AddSeconds(1);
         return Repository.IdFor(time, PcName);
     }

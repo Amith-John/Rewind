@@ -528,14 +528,34 @@ public sealed class RegistryDumpTests : IDisposable
 
         _pc.Restore(dump, App);
         Assert.Equal("old", _pc.Get(App, "changed"));
-        _pc.Delete(App + @"\Stays");
-        _pc.Set(App + @"\Later", "x", "x");
-
         // A new store on the same folder stands for a restart.
         _pc.Undo().UndoAll();
         Assert.Equal(before, _pc.State());
         _pc.Undo().UndoAll();
         Assert.Equal(before, _pc.State());
+    }
+
+    [Fact]
+    public void Undo_keeps_what_was_changed_after_the_restore()
+    {
+        _pc.Set(@"HKCU\Environment", "Path", @"C:\backup");
+        _pc.Set(App, "size", "big");
+        var dump = _pc.Capture(@"HKCU\Environment", App);
+        _pc.Set(@"HKCU\Environment", "Path", @"C:\old");
+        _pc.Delete(App);
+        _pc.Restore(dump, @"HKCU\Environment", App);
+
+        // An installer runs, and the app saves something of its own.
+        var path = _pc.Get(@"HKCU\Environment", "Path") + @";C:\installer";
+        _pc.Set(@"HKCU\Environment", "Path", path);
+        _pc.Set(@"HKCU\Environment", "NEW_TOOL", "1");
+        _pc.Set(App, "session", "mine");
+
+        _pc.Undo().UndoAll();
+        Assert.Equal(path, _pc.Get(@"HKCU\Environment", "Path"));
+        Assert.Equal("1", _pc.Get(@"HKCU\Environment", "NEW_TOOL"));
+        Assert.Equal("mine", _pc.Get(App, "session"));
+        Assert.Null(_pc.Get(App, "size"));
     }
 
     [Fact]

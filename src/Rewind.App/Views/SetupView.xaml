@@ -11,7 +11,9 @@
             <StackPanel MaxWidth="720">
                 <Border Style="{StaticResource Notice}" Visibility="{Binding IsChoosingForBackup, Converter={StaticResource Show}}">
                     <DockPanel>
-                        <TextBlock Text="!" Foreground="{StaticResource Amber}" FontSize="20" FontWeight="Bold" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                        <CheckBox DockPanel.Dock="Right" Content="Encrypt" IsChecked="{Binding Encrypt}" VerticalAlignment="Center" Margin="16,0,0,0"
+                                  AutomationProperties.Name="Encrypt these backups" Visibility="{Binding CanEncrypt, Converter={StaticResource Show}}"/>
+                        <TextBlock Visibility="{Binding IsEncryptionAWarning, Converter={StaticResource Show}}" Text="!" Foreground="{StaticResource Amber}" FontSize="20" FontWeight="Bold" Margin="0,0,14,0" VerticalAlignment="Center"/>
                         <TextBlock Text="{Binding EncryptionWarning, Mode=OneWay}" Style="{StaticResource Body}"/>
                     </DockPanel>
                 </Border>
@@ -57,6 +59,8 @@
                            Visibility="{Binding HasNoChoices, Converter={StaticResource Show}}"/>
                 <StackPanel Orientation="Horizontal">
                     <Button Content="Choose a network or other folder" Command="{Binding ChooseFolderCommand}" Margin="0,0,8,0"/>
+                    <Button Content="Open a .rewind file" Command="{Binding OpenFileCommand}" Margin="0,0,8,0"
+                            Visibility="{Binding IsChoosingForBackup, Converter={StaticResource Hide}}"/>
                     <Button Content="Refresh" Command="{Binding RefreshCommand}"/>
                 </StackPanel>
 
@@ -81,8 +85,50 @@
                             <Button Content="Add a folder" Command="{Binding AddFolderCommand}" HorizontalAlignment="Left"/>
                         </StackPanel>
                     </Border>
+                    <theme:SectionStrip Title="Copy whole apps" Note="{Binding CopyTotal}" Margin="0,12,0,0"/>
+                    <Border Style="{StaticResource Card}" BorderThickness="1,0,1,1">
+                        <StackPanel>
+                            <TextBlock Text="These apps can't be reinstalled automatically, so Rewind saves the ticked ones whole and puts them back in the same place. Suitable apps you install later are added by themselves. Keep installers too, because a copy may not always work."
+                                       Style="{StaticResource Quiet}" Margin="0,2,0,8"/>
+                            <TextBlock Text="Looking for apps..." Style="{StaticResource Body}" Visibility="{Binding IsFindingApps, Converter={StaticResource Show}}"/>
+                            <TextBlock Text="No apps need this." Style="{StaticResource Body}" Visibility="{Binding HasNoCopyApps, Converter={StaticResource Show}}"/>
+                            <ItemsControl ItemsSource="{Binding CopyApps}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsTicked}" AutomationProperties.Name="{Binding Spoken}" Margin="0,3">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource Body}"/>
+                                                <TextBlock Text="{Binding Info}" Style="{StaticResource Quiet}"/>
+                                            </StackPanel>
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
                     <theme:SectionStrip Title="Schedule" Margin="0,12,0,6"/>
-                    <CheckBox Content="Back up every day" IsChecked="{Binding Daily}" HorizontalAlignment="Left"/>
+                    <StackPanel DataContext="{Binding Schedule}">
+                        <CheckBox Content="Back up automatically" IsChecked="{Binding IsOn}" HorizontalAlignment="Left"/>
+                        <TextBlock Text="Rewind starts with Windows and waits near the clock. It shows a small box before each backup, so you can put it off."
+                                   Style="{StaticResource Quiet}" Margin="26,2,0,0"/>
+                        <WrapPanel Margin="26,6,0,0" IsEnabled="{Binding IsOn}">
+                            <RadioButton GroupName="Every" Content="Every hour" IsChecked="{Binding IsHourly}" Margin="0,3,20,3"/>
+                            <RadioButton GroupName="Every" Content="Every 6 hours" IsChecked="{Binding IsSixHourly}" Margin="0,3,20,3"/>
+                            <RadioButton GroupName="Every" Content="Every 12 hours" IsChecked="{Binding IsTwelveHourly}" Margin="0,3,20,3"/>
+                            <RadioButton GroupName="Every" Content="Every day" IsChecked="{Binding IsDaily}" Margin="0,3,20,3"/>
+                            <RadioButton GroupName="Every" Content="Every week" IsChecked="{Binding IsWeekly}" Margin="0,3,20,3"/>
+                            <RadioButton GroupName="Every" Content="Custom" IsChecked="{Binding IsCustom}" Margin="0,3,0,3"/>
+                        </WrapPanel>
+                        <StackPanel Orientation="Horizontal" Margin="26,6,0,0" Visibility="{Binding ShowsCustom, Converter={StaticResource Show}}">
+                            <TextBlock Text="Every" Style="{StaticResource Body}" VerticalAlignment="Center"/>
+                            <TextBox Text="{Binding Number, UpdateSourceTrigger=PropertyChanged}" Width="64" MaxLength="4" Margin="10,0,14,0"
+                                     AutomationProperties.Name="Number of hours or days between backups"/>
+                            <RadioButton GroupName="Unit" Content="hours" IsChecked="{Binding InHours}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                            <RadioButton GroupName="Unit" Content="days" IsChecked="{Binding InDays}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Problem}" Style="{StaticResource Body}" Foreground="{StaticResource Red}" Margin="26,6,0,0"
+                                   Visibility="{Binding Problem, Converter={StaticResource Show}}"/>
+                    </StackPanel>
                 </StackPanel>
             </theme:NumberedPanel>
         </ScrollViewer>

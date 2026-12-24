@@ -25,8 +25,8 @@ public sealed class ReviewFixTests : IDisposable
         Tokens = _pc.Tokens, StateFolder = Path.Combine(_pc.Temp.Path, "state-" + pcName), UndoRoot = Path.Combine(_pc.Temp.Path, "undo"),
         InstallFolder = Path.Combine(_pc.Temp.Path, "installed"), ExePath = _pc.Temp.File("Rewind.exe", "app"), WindowsDrive = @"Q:\",
         Runner = _winget, WingetPath = "winget", Clock = _pc.Clock, ReadUninstall = () => [new("Discord", "Discord", "1", "Discord Inc.", null)],
-        CaptureRegistry = () => null, OpenShadow = _ => new LiveFiles(), DriveRoots = () => [_pc.Drive], KnownFolders = () => [],
-        PcName = pcName, ProtectState = false,
+        CaptureRegistry = () => null, OpenShadow = _ => new LiveFiles(), DriveRoots = () => [_pc.Drive], KnownFolders = () => [], ReadStartMenu = () => [], ServicePrograms = () => [],
+        PcName = pcName, ProtectState = false, Background = new Rewind.Core.Service.BackgroundSignal("Rewind.Tests." + Guid.NewGuid().ToString("N")),
     };
 
     private void PlantHalfWrittenPiece(string content)
@@ -47,11 +47,89 @@ public sealed class ReviewFixTests : IDisposable
     }
 
     [Fact]
+    public void Leftover_piece_the_drive_cannot_read_does_not_block_backups()
+    {
+        _pc.File("a.txt", "precious");
+        _pc.Repo.BeginWriting();
+        PlantHalfWrittenPiece("something else");
+        var piece = Directory.GetFiles(Path.Combine(_pc.Repo.Folder, "objects"), "*", SearchOption.AllDirectories).Single();
+        using var unreadable = new FileStream(piece, FileMode.Open, FileAccess.Read, FileShare.None);
+        Assert.Equal("precious", _pc.TextOf(Assert.Single(_pc.Backup().Files)));
+        Assert.False(_pc.Repo.WasInterrupted);
+    }
+
+    [Fact]
+    public void Record_the_drive_cannot_read_is_skipped_and_nothing_is_deleted()
+    {
+        _pc.File("a.txt", "one");
+        var first = _pc.Backup();
+        using var unreadable = new FileStream(Path.Combine(_pc.Repo.Folder, "snapshots", first.Id + ".json.gz"), FileMode.Open, FileAccess.Read, FileShare.None);
+        var second = _pc.Backup();
+        Assert.Equal(2, _pc.Repo.ListIds().Count);
+        Assert.Contains(second.Skipped, item => item.Path == "An earlier backup");
+    }
+
+    [Fact]
+    public void Last_good_backup_survives_a_full_drive_even_beside_a_misdated_one()
+    {
+        var random = new Random(1);
+        void Big(string name) => _pc.File(name, string.Concat(Enumerable.Range(0, 40_000).Select(_ => (char)random.Next(33, 126))));
+        Big("a.txt");
+        _pc.Clock.Now = new DateTime(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        _pc.Backup();
+        _pc.Clock.Now = new DateTime(2026, 12, 24, 0, 0, 0, DateTimeKind.Utc);
+        Big("a.txt");
+        _pc.Backup();
+        Big("a.txt");
+        var good = _pc.Backup();
+        _pc.File("b.txt", "new");
+        _pc.Repo.Objects = new HookedStore(Path.Combine(_pc.Repo.Folder, "objects"), _ => throw new IOException("full", unchecked((int)0x80070070)));
+        Assert.Throws<DestinationFullException>(() => _pc.Backup());
+        Assert.Contains(good.Id, _pc.Repo.ListIds());
+    }
+
+    [Fact]
+    public void Restarted_backup_can_be_cancelled_before_reading_leftovers()
+    {
+        _pc.File("a.txt", "precious");
+        _pc.Repo.BeginWriting();
+        PlantHalfWrittenPiece("something else");
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => _pc.Backup(cancel.Token));
+        Assert.Single(_pc.Repo.Objects.List());
+    }
+
+    [Fact]
+    public void Pcs_with_non_english_names_are_told_apart()
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        Assert.NotEqual(Repository.IdFor(now, "ДОМ"), Repository.IdFor(now, "ОФИС"));
+        Assert.NotEqual("", Repository.PcOf(Repository.IdFor(now, "ДОМ")));
+        Assert.Equal("PC-A", Repository.PcOf(Repository.IdFor(now, "PC-A")));
+    }
+
+    [Fact]
+    public void Files_from_a_network_folder_can_be_copied_back_out()
+    {
+        const string path = @"\\nas\me\Documents\letter.txt";
+        Assert.Equal(path, _pc.Tokens.ToLocal(path));
+        Assert.Throws<InvalidDataException>(() => _pc.Tokens.ToLocal(@"\\?\C:\Windows\x"));
+        Assert.Throws<InvalidDataException>(() => _pc.Tokens.ToLocal(@"\\.\C:\x"));
+        var entry = new FileEntry(path, EntryKind.File, 5, DateTime.UtcNow, FileAttributes.Normal, null, [_pc.Repo.Objects.Put("hello"u8)]);
+        var report = new RestoreReport();
+        var target = _pc.Temp.Folder("out");
+        new FileRestorer(_pc.Repo, _pc.Tokens, new UndoStore(_pc.Temp.Folder("u"))).Restore([entry], OverwriteRule.KeepNewer, target, report, default);
+        Assert.Empty(report.Failed);
+        Assert.Equal("hello", File.ReadAllText(Path.Combine(target, @"nas\me\Documents\letter.txt")));
+    }
+
+    [Fact]
     public void Extra_folder_around_the_profile_does_not_break_later_backups()
     {
         _pc.File("a.txt", "one");
         var service = new RewindService(Options());
-        service.SetUp(_pc.Drive, [_pc.Temp.Path], false);
+        service.SetUp(_pc.Drive, [_pc.Temp.Path], 0);
         for (var i = 0; i < 2; i++)
         {
             _pc.Clock.Now = _pc.Clock.Now.AddMinutes(1);
@@ -67,8 +145,8 @@ public sealed class ReviewFixTests : IDisposable
     {
         _pc.File("a.txt", "one");
         var (a, b) = (new RewindService(Options("PC-A")), new RewindService(Options("PC-B")));
-        a.SetUp(_pc.Drive, [], false);
-        b.SetUp(_pc.Drive, [], false);
+        a.SetUp(_pc.Drive, [], 24);
+        b.SetUp(_pc.Drive, [], 24);
         Assert.True(a.RunScheduled(default));
         Assert.Null(b.Status().LastBackupUtc);
         Assert.True(b.RunScheduled(default));
@@ -112,7 +190,7 @@ public sealed class ReviewFixTests : IDisposable
     public void Failed_app_lookup_keeps_known_ids_and_says_so()
     {
         var service = new RewindService(Options());
-        service.SetUp(_pc.Drive, [], false);
+        service.SetUp(_pc.Drive, [], 0);
         _winget.Installed.Add("Discord.Discord");
         _winget.NameOf = _ => "Discord";
         service.BackUpNow(new Ignore(), default);
@@ -130,7 +208,7 @@ public sealed class ReviewFixTests : IDisposable
         var moved = _pc.Temp.Folder("moved");
         _pc.Temp.File(@"moved\letter.txt");
         var service = new RewindService(Options() with { KnownFolders = () => [moved, Path.Combine(_pc.Profile, "Desktop")] });
-        service.SetUp(_pc.Drive, [], false);
+        service.SetUp(_pc.Drive, [], 0);
         service.BackUpNow(new Ignore(), default);
         Assert.Contains(_pc.Repo.Load(_pc.Repo.ListIds()[0]).Files, file => file.Path == Path.Combine(moved, "letter.txt"));
     }
@@ -140,7 +218,7 @@ public sealed class ReviewFixTests : IDisposable
     {
         var before = _pc.Temp.Folder(@"driveE\Backups");
         var service = new RewindService(Options());
-        service.SetUp(before, [], false);
+        service.SetUp(before, [], 0);
         Assert.Equal(["Backups", ""], DestinationFinder.PlacesOn([@"F:\"], @"E:\Backups").Select(place => place[3..]));
         Assert.Equal([@"F:\"], DestinationFinder.PlacesOn([@"F:\"], @"\\server\share"));
     }
@@ -164,7 +242,7 @@ public sealed class ReviewFixTests : IDisposable
     public void Backup_dated_in_the_future_does_not_make_every_hour_due()
     {
         var service = new RewindService(Options());
-        service.SetUp(_pc.Drive, [], false);
+        service.SetUp(_pc.Drive, [], 24);
         _pc.Clock.Now = new DateTime(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         service.BackUpNow(new Ignore(), default);
         _pc.Clock.Now = new DateTime(2026, 12, 24, 0, 0, 0, DateTimeKind.Utc);
