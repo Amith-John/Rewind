@@ -8,8 +8,8 @@
             <StackPanel Orientation="Horizontal" ToolTipService.ShowOnDisabled="True" ToolTip="{Binding WhyOff}">
                 <Button Content="Set up backups" Command="{Binding SetUpCommand}" Style="{StaticResource Cell}" Visibility="{Binding IsRestoreOnly, Converter={StaticResource Show}}"/>
                 <Button Content="Settings" Command="{Binding SettingsCommand}" Style="{StaticResource Cell}" Visibility="{Binding CanShowBackUp, Converter={StaticResource Show}}"/>
-                <Button Content="Save as file" Command="{Binding SaveFileCommand}" Style="{StaticResource Cell}" Visibility="{Binding CanShowBackUp, Converter={StaticResource Show}}"/>
-                <Button Content="{Binding BackUpText, Mode=OneWay}" Command="{Binding BackUpCommand}" Style="{StaticResource MainCell}" Width="136" Visibility="{Binding CanShowBackUp, Converter={StaticResource Show}}"/>
+                <Button Content="Save as file" Command="{Binding SaveFileCommand}" theme:Shield.Shows="{Binding SavingAsks, Mode=OneWay}" Style="{StaticResource Cell}" Visibility="{Binding CanShowBackUp, Converter={StaticResource Show}}"/>
+                <Button Content="{Binding BackUpText, Mode=OneWay}" Command="{Binding BackUpCommand}" theme:Shield.Shows="{Binding BackUpAsks, Mode=OneWay}" Style="{StaticResource MainCell}" MinWidth="136" Visibility="{Binding CanShowBackUp, Converter={StaticResource Show}}"/>
             </StackPanel>
         </ContentControl>
 
@@ -174,6 +174,12 @@
             </StackPanel>
 
             <!-- Things to tell the person -->
+            <Border Style="{StaticResource Notice}" Visibility="{Binding IsAutomaticOlder, Converter={StaticResource Show}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Settings" Command="{Binding SettingsCommand}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                    <TextBlock Text="Automatic backups still use an older Rewind. Press Save in Settings to update them." Style="{StaticResource Body}" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Border>
             <ContentControl Content="{Binding Unfinished}" ContentTemplate="{StaticResource UnfinishedBanner}" Focusable="False"/>
             <Border Style="{StaticResource Card}" Padding="16,10" Margin="0,0,0,12" Visibility="{Binding IsCopying, Converter={StaticResource Show}}">
                 <DockPanel>

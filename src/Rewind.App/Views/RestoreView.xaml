@@ -34,7 +34,7 @@
                         </CheckBox>
                     </Border>
                     <DockPanel LastChildFill="False">
-                        <Button DockPanel.Dock="Right" Content="Restore" Command="{Binding RestoreCommand}" Style="{StaticResource Primary}"/>
+                        <Button DockPanel.Dock="Right" Content="Restore" Command="{Binding RestoreCommand}" theme:Shield.Shows="{Binding Asks, Mode=OneWay}" Style="{StaticResource Primary}"/>
                     </DockPanel>
                 </StackPanel>
                 <DockPanel Visibility="{Binding IsRestoring, Converter={StaticResource Show}}">

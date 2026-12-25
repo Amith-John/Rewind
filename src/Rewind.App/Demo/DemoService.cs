@@ -76,6 +76,9 @@ public sealed class DemoService : IRewindService
         (_destination, _everyHours) = (destination, everyHours);
     }
 
+    // As on a real PC where Rewind near the clock isn't running.
+    public bool AsksFirst => true;
+
     public PlaceInfo Inspect(string place) => new(place is @"E:\" || (_file is not null && place == _file) ? BackupsHere.Open : BackupsHere.None, false);
     public void CheckPassword(string file, string password) { }
     public string? LastSavedFile() => _file;

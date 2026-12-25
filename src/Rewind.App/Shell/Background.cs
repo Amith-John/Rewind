@@ -32,7 +32,7 @@ internal sealed class Background : IDisposable
         if (QuitMark.IsSet(options)) return;
         var window = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         Background? background = null;
-        using var claim = options.Background.Claim(() => window.BeginInvoke(() => background?.Close()));
+        using var claim = options.Background.Claim(() => window.BeginInvoke(() => background?.Close()), () => window.BeginInvoke(() => background?.AskFromWindow()));
         if (claim is null) return;
         using (background = new Background(options)) await background.LoopAsync();
     }
@@ -60,6 +60,12 @@ internal sealed class Background : IDisposable
     {
         _close.Cancel();
         _wake.TrySetResult();
+    }
+
+    /// <summary>The window asks for a backup. While one runs there is nothing to add.</summary>
+    private void AskFromWindow()
+    {
+        if (_backup is null) Ask();
     }
 
     private void Ask()
@@ -152,8 +158,10 @@ internal sealed class Background : IDisposable
 
     private static void OpenWindow()
     {
-        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true }); }
-        catch (System.ComponentModel.Win32Exception) { } // The person said no to Windows' question.
+        // Through Explorer, so that the window doesn't get this program's administrator rights.
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        try { Process.Start(new ProcessStartInfo(explorer, $"\"{Environment.ProcessPath}\"") { UseShellExecute = false })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception) { }
     }
 
     private void Log(string text)

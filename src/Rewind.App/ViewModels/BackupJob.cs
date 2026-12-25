@@ -136,6 +136,30 @@ public sealed class BackupJob : ObservableObject
         RaiseLarge();
     }
 
+    private static readonly TimeSpan ToBegin = TimeSpan.FromSeconds(20);
+    private DateTime? _askedAt;
+    private DateTime? _lastBefore;
+
+    /// <summary>After the background app was asked for a backup: shows it from the start, though it may need a moment to begin.</summary>
+    public async Task FollowAsync()
+    {
+        if (IsRunning) return;
+        _lastBefore = await LastAsync();
+        _askedAt = _host.UtcNow;
+        Begin("Backing up", elsewhere: true);
+    }
+
+    private async Task<DateTime?> LastAsync()
+    {
+        try { return (await Task.Run(_host.Service.Status)).LastBackupUtc; }
+        catch (Exception) { return null; }
+    }
+
+    private async Task<string> OutcomeAsync() => await LastAsync() is { } now && now != _lastBefore ? "Backup finished."
+        : _stopping ? "Backup cancelled. Your earlier backups are safe."
+        : _askedAt is not null ? "Rewind near the clock didn't start the backup. Look for its message, or try again."
+        : "The backup ended early. Your earlier backups are safe.";
+
     /// <summary>Called every second: keeps the times moving, and notices a backup that the background app started or ended.</summary>
     public async Task LookAsync()
     {
@@ -147,12 +171,26 @@ public sealed class BackupJob : ObservableObject
         var news = await Task.Run(_host.Service.BackupElsewhere);
         if (news is null)
         {
-            if (IsRunning && _isElsewhere) End(_stopping ? "Backup cancelled. Your earlier backups are safe." : "The automatic backup has ended.");
+            if (!IsRunning || !_isElsewhere) return;
+            // It was asked a moment ago and is still waking up.
+            if (_askedAt is { } asked && _host.UtcNow - asked < ToBegin && await LastAsync() == _lastBefore) return;
+            var outcome = await OutcomeAsync();
+            _askedAt = null;
+            if (IsRunning) End(outcome);
             return;
         }
         // One may have been started here meanwhile.
         if (IsRunning && !_isElsewhere) return;
-        if (!IsRunning) Begin("Automatic backup", elsewhere: true);
+        if (!IsRunning)
+        {
+            var last = await LastAsync();
+            if (IsRunning) return;
+            _lastBefore = last;
+            Begin("Automatic backup", elsewhere: true);
+        }
+        // Cancelled before it had begun.
+        else if (_stopping && _askedAt is not null) _host.Service.StopBackupElsewhere();
+        _askedAt = null;
         Show(news);
     }
 

@@ -98,6 +98,16 @@ public interface IRewindService
     BackupProgress? BackupElsewhere() => null;
     void StopBackupElsewhere() { }
 
+    /// <summary>True when Windows asks the person before each step that changes the PC, because the window has no administrator rights.</summary>
+    bool AsksFirst => false;
+    BackgroundState Background() => BackgroundState.NotRunning;
+    /// <summary>Has the background app make a backup now. False when it isn't there, or is too old to understand.</summary>
+    bool AskForBackup() => false;
+    /// <summary>True when automatic backups are made by an older version than this one.</summary>
+    bool IsAutomaticOlder() => false;
+    /// <summary>Starts the background app again if it should be running.</summary>
+    void WakeBackground() { }
+
     /// <summary>What is known about the backups, also while the drive is away. Null when there is nothing to tell.</summary>
     HistoryInfo? History() => null;
     /// <summary>Works out how much room the backups take, unless that is known already. Slow. Null when it can't be done now.</summary>

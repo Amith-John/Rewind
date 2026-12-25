@@ -25,7 +25,13 @@
 
     <!-- Used wherever a control shows plain text that belongs in capitals. -->
     <DataTemplate x:Key="CapsLabel">
-        <TextBlock Text="{Binding Converter={StaticResource Caps}}"/>
+        <StackPanel Orientation="Horizontal">
+            <!-- Windows will ask for permission first. -->
+            <Path Data="M5,0 L10,2 V6 C10,9 7.5,11 5,12 C2.5,11 0,9 0,6 V2 Z M5,2 V10 C7,9 8.2,8 8.2,6 V3.2 Z" Width="10" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
+                  Fill="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=ContentPresenter}}"
+                  Visibility="{Binding (theme:Shield.Shows), RelativeSource={RelativeSource AncestorType=ButtonBase}, Converter={StaticResource Show}}"/>
+            <TextBlock Text="{Binding Converter={StaticResource Caps}}"/>
+        </StackPanel>
     </DataTemplate>
 
     <Style x:Key="Body" TargetType="TextBlock">

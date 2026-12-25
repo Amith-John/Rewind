@@ -187,6 +187,25 @@ public sealed class RewindServiceTests : IDisposable
     }
 
     [Fact]
+    public void Automatic_backups_by_an_older_build_are_noticed_and_a_newer_one_is_not_replaced()
+    {
+        Assert.False(_service.IsAutomaticOlder());
+        SetUp(24);
+        Assert.False(_service.IsAutomaticOlder());
+        var installed = Path.Combine(_options.InstallFolder, "Rewind.exe");
+        File.SetLastWriteTimeUtc(installed, File.GetLastWriteTimeUtc(_options.ExePath).AddDays(-1));
+        Assert.True(_service.IsAutomaticOlder());
+        Assert.False(_service.AskForBackup());
+        var runs = _winget.Installs.Count;
+        _service.WakeBackground(); // An older one couldn't read the new backups.
+        Assert.Equal(runs, _winget.Installs.Count);
+        File.SetLastWriteTimeUtc(installed, File.GetLastWriteTimeUtc(_options.ExePath).AddDays(1));
+        Assert.False(_service.IsAutomaticOlder());
+        _service.WakeBackground();
+        Assert.Contains(_winget.Installs.Skip(runs), line => line.StartsWith("/Run"));
+    }
+
+    [Fact]
     public void App_sizes_add_up_to_the_files_that_belong_to_apps()
     {
         _winget.Installed.Clear();

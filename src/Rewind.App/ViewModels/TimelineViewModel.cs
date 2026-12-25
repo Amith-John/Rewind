@@ -117,6 +117,7 @@ public sealed class TimelineViewModel : PageViewModel
     /// <summary>Called every few seconds: notices when the drive is plugged in.</summary>
     public async Task LookForDriveAsync()
     {
+        if (!IsBusy) await LookAtBackgroundAsync();
         if (!IsDisconnected || IsBusy || IsWorking) return;
         try { if (!(await Task.Run(Host.Service.Status)).Connected) return; }
         catch (Exception) { return; }
@@ -236,6 +237,7 @@ public sealed class TimelineViewModel : PageViewModel
         ShowOverview();
         RefreshCommands();
         Measuring = MeasureAsync();
+        await LookAtBackgroundAsync();
     }
 
     private bool CanStep(int by) => SelectedDate is { } date && Dates.IndexOf(date) + by is >= 0 and var at && at < Dates.Count;
@@ -342,7 +344,36 @@ public sealed class TimelineViewModel : PageViewModel
             })];
     }
 
-    private Task BackUpAsync() => RunAsync("Backing up", (progress, cancel) =>
+    /// <summary>True when Windows will ask first, for the small shield on the buttons.</summary>
+    public bool BackUpAsks { get; private set; }
+    public bool SavingAsks => Host.Service.AsksFirst;
+    /// <summary>Automatic backups still use an older Rewind.</summary>
+    public bool IsAutomaticOlder { get; private set; }
+
+    private async Task LookAtBackgroundAsync()
+    {
+        try
+        {
+            (BackUpAsks, IsAutomaticOlder) = await Task.Run(() =>
+            {
+                var older = Host.Service.IsAutomaticOlder();
+                return (Host.Service.AsksFirst && (older || Host.Service.Background() != BackgroundState.Ready), older && !Main.RestoreOnly);
+            });
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { return; }
+        Raise(nameof(BackUpAsks));
+        Raise(nameof(IsAutomaticOlder));
+    }
+
+    private async Task BackUpAsync()
+    {
+        Message = null;
+        // Rewind near the clock has the rights already, so Windows needn't ask.
+        if (await Task.Run(Host.Service.AskForBackup)) await Main.Job.FollowAsync();
+        else await BackUpHereAsync();
+    }
+
+    private Task BackUpHereAsync() => RunAsync("Backing up", (progress, cancel) =>
     {
         Host.Service.BackUpNow(progress, cancel);
         return "Backup finished.";

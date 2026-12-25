@@ -35,7 +35,7 @@ Early version. See [test results](docs/test-results.md) for what has and hasn't 
 Needs Windows 11 and the .NET 10 SDK.
 
 ```powershell
-dotnet publish src/Rewind.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+dotnet publish src/Rewind.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
 ```
 
-Run `publish\Rewind.exe`. To try the window with made-up data, add `--demo`. Run the tests with `bash scripts/test.sh`.
+Run `publish\Rewind.exe`. Keep the DLLs beside it: they are never unpacked to a temporary folder, because Rewind's backups run as administrator. To try the window with made-up data, add `--demo`. Run the tests with `bash scripts/test.sh`.

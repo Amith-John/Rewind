@@ -176,3 +176,12 @@ public sealed class LessMargin : IValueConverter
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value is double height ? Math.Max(0, height - 14) : 0.0;
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => Binding.DoNothing;
 }
+
+/// <summary>Marks a button that makes Windows ask for permission.</summary>
+public static class Shield
+{
+    public static readonly DependencyProperty ShowsProperty = DependencyProperty.RegisterAttached("Shows", typeof(bool), typeof(Shield), new PropertyMetadata(false,
+        (item, e) => System.Windows.Automation.AutomationProperties.SetHelpText(item, e.NewValue is true ? "Windows will ask for permission" : "")));
+    public static bool GetShows(DependencyObject item) => (bool)item.GetValue(ShowsProperty);
+    public static void SetShows(DependencyObject item, bool value) => item.SetValue(ShowsProperty, value);
+}

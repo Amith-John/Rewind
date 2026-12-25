@@ -19,6 +19,7 @@ public sealed class BackupJobTests
         await main.StartAsync();
         var page = (TimelineViewModel)main.Current!;
         var run = page.BackUpCommand.ExecuteAsync();
+        Assert.True(SpinWait.SpinUntil(() => main.Job.IsRunning, 5000));
 
         Assert.True(page.SettingsCommand.CanExecute(null));
         Assert.True(page.RefreshCommand.CanExecute(null));

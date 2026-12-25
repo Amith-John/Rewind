@@ -20,7 +20,7 @@
                 <TextBlock Text="{Binding Message}" Style="{StaticResource Body}" Margin="0,0,0,10"
                            Foreground="{StaticResource Red}" Visibility="{Binding Message, Converter={StaticResource Show}}"/>
                 <DockPanel LastChildFill="False">
-                    <Button DockPanel.Dock="Right" Content="{Binding ContinueText, Mode=OneWay}" Command="{Binding ContinueCommand}"
+                    <Button DockPanel.Dock="Right" Content="{Binding ContinueText, Mode=OneWay}" Command="{Binding ContinueCommand}" theme:Shield.Shows="{Binding Asks, Mode=OneWay}"
                             Style="{StaticResource Primary}" IsDefault="True"/>
                     <ProgressBar DockPanel.Dock="Right" Width="120" IsIndeterminate="True" Margin="0,0,16,0"
                                  AutomationProperties.Name="Working" Visibility="{Binding IsBusy, Converter={StaticResource Show}}"/>

@@ -7,7 +7,7 @@
         <ContentControl DockPanel.Dock="Top" Style="{StaticResource TopBar}">
             <StackPanel Orientation="Horizontal">
                 <Button Content="Back" Command="{Binding BackCommand}" Style="{StaticResource Cell}" MinWidth="108"/>
-                <Button Content="{Binding ContinueText, Mode=OneWay}" Command="{Binding ContinueCommand}" Style="{StaticResource MainCell}" Width="136"/>
+                <Button Content="{Binding ContinueText, Mode=OneWay}" Command="{Binding ContinueCommand}" theme:Shield.Shows="{Binding Asks, Mode=OneWay}" Style="{StaticResource MainCell}" Width="136"/>
             </StackPanel>
         </ContentControl>
         <DockPanel Margin="24,2,24,16">

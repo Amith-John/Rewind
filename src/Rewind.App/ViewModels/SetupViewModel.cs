@@ -99,6 +99,9 @@ public sealed class SetupViewModel : PageViewModel
         return base.JobChangedAsync(outcome);
     }
 
+    /// <summary>For the small shield on the button.</summary>
+    public bool Asks => Host.Service.AsksFirst && IsChoosingForBackup;
+
     public SetupMode Mode { get; }
     public bool IsChoosingForBackup => Mode != SetupMode.Restore;
 

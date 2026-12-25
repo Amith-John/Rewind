@@ -80,6 +80,19 @@ internal sealed class FakeService : IRewindService
     }
     public IReadOnlyList<AppShare>? Sizes;
     public IReadOnlyList<AppShare>? AppSizes(string snapshotId) => Sizes;
+    public bool Asks, Older;
+    public BackgroundState NearClock = BackgroundState.NotRunning;
+    public int AskedForBackup;
+    public Exception? RestoreFails;
+    public bool AsksFirst => Asks;
+    public bool IsAutomaticOlder() => Older;
+    public BackgroundState Background() => NearClock;
+    public bool AskForBackup()
+    {
+        if (NearClock != BackgroundState.Ready || Older) return false;
+        AskedForBackup++;
+        return true;
+    }
     public HistoryInfo? Remembered;
     public HistoryInfo? History() => Remembered;
     public BackupProgress? Elsewhere;
@@ -94,6 +107,7 @@ internal sealed class FakeService : IRewindService
     public RestorePreview Preview(RestoreSelection selection) => NextPreview;
     public RestoreReport Restore(RestoreSelection selection, IProgress<string> progress, CancellationToken cancel)
     {
+        if (RestoreFails is not null) throw RestoreFails;
         Restored = selection;
         return Report;
     }

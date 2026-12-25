@@ -19,6 +19,9 @@ public sealed class BackupNews(string name)
         {
             var memory = MemoryMappedFile.CreateNew(NewsName, Size);
             var stop = new EventWaitHandle(false, EventResetMode.ManualReset, StopName);
+            // The window may look and may ask to stop, and that is all.
+            LetUser.Do(memory.SafeMemoryMappedFileHandle, LetUser.Read);
+            LetUser.Do(stop.SafeWaitHandle, LetUser.Signal | LetUser.Wait);
             stop.Reset();
             return new Teller(memory, stop, onStop);
         }
@@ -53,8 +56,12 @@ public sealed class BackupNews(string name)
 
     public void AskToStop()
     {
-        if (!EventWaitHandle.TryOpenExisting(StopName, out var stop)) return;
-        using (stop) stop.Set();
+        try
+        {
+            if (!EventWaitHandleAcl.TryOpenExisting(StopName, System.Security.AccessControl.EventWaitHandleRights.Modify, out var stop)) return;
+            using (stop) stop.Set();
+        }
+        catch (UnauthorizedAccessException) { }
     }
 
     public sealed class Teller : IDisposable

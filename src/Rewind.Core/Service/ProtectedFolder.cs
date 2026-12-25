@@ -20,15 +20,29 @@ public static class ProtectedFolder
         try
         {
             var info = new DirectoryInfo(folder);
-            if (!info.Exists || info.Attributes.HasFlag(FileAttributes.ReparsePoint)) return false;
-            var security = info.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access);
-            return IsSafe((SecurityIdentifier)security.GetOwner(typeof(SecurityIdentifier))!)
-                && security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
-                    .All(rule => rule.AccessControlType == AccessControlType.Deny || (rule.FileSystemRights & Changing) == 0
-                        || IsSafe((SecurityIdentifier)rule.IdentityReference));
+            return info.Exists && !info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                && IsSafe(info.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
+
+    /// <summary>The same for a file. The folder it is in has to be trusted too.</summary>
+    public static bool IsTrustedFile(string file)
+    {
+        try
+        {
+            var info = new FileInfo(file);
+            return info.Exists && !info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                && IsSafe(info.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool IsSafe(FileSystemSecurity security) =>
+        IsSafe((SecurityIdentifier)security.GetOwner(typeof(SecurityIdentifier))!)
+            && security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
+                    .All(rule => rule.AccessControlType == AccessControlType.Deny || (rule.FileSystemRights & Changing) == 0
+                        || IsSafe((SecurityIdentifier)rule.IdentityReference));
 
     /// <summary>Makes the folder, moving aside one that something else made.</summary>
     public static void Ensure(string folder)
