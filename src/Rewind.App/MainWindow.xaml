@@ -20,7 +20,27 @@
     </Window.Resources>
     <Grid x:Name="Root" Background="{StaticResource Ground}" TextElement.Foreground="{StaticResource Ink}">
         <theme:TimeRings x:Name="Sky"/>
-        <ContentControl Content="{Binding Current}" Focusable="False"/>
+        <DockPanel>
+            <!-- The running backup, on every page -->
+            <Border DockPanel.Dock="Bottom" Background="{StaticResource Panel}" BorderBrush="{StaticResource Hairline}" BorderThickness="0,1,0,0" Padding="24,12"
+                    DataContext="{Binding Job}" Visibility="{Binding IsRunning, Converter={StaticResource Show}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}" MinWidth="96" Margin="24,0,0,0" VerticalAlignment="Center"/>
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText, Mode=OneWay}" Style="{StaticResource Subheading}" Margin="16,0,0,0"/>
+                            <TextBlock DockPanel.Dock="Left" Text="{Binding Title}" Style="{StaticResource Subheading}" Margin="0,0,16,0"/>
+                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Quiet}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <ProgressBar Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate}" Margin="0,8" AutomationProperties.Name="Backup progress"/>
+                        <TextBlock Text="{Binding CurrentItem}" Style="{StaticResource Quiet}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                   Visibility="{Binding CurrentItem, Converter={StaticResource Show}}"/>
+                        <TextBlock Text="{Binding Note, Mode=OneWay}" Style="{StaticResource Quiet}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <ContentControl Content="{Binding Current}" Focusable="False"/>
+        </DockPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" WindowChrome.IsHitTestVisibleInChrome="True">
             <Button Style="{StaticResource WindowButton}" Click="OnMinimise" Tag="M0,5 H10" AutomationProperties.Name="Minimise" ToolTip="Minimise"/>
             <Button x:Name="MaximiseButton" Style="{StaticResource WindowButton}" Click="OnMaximise" Tag="M0,0 H10 V10 H0 Z"

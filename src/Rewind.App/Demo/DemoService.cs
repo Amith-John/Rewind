@@ -67,7 +67,7 @@ public sealed class DemoService : IRewindService
     public NewKey MakeKey(string password) => NewKey.Make(password) with { RecoveryKey = PretendRecoveryKey };
     public string? UnfinishedNeeds() => null;
 
-    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, Rewind.Core.Schedule.CopyChoices? copies = null, string? password = null, NewKey? newKey = null)
+    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, Rewind.Core.Schedule.CopyChoices? copies = null, string? password = null, NewKey? newKey = null, bool duringBackup = false)
     {
         Pause(3);
         (_destination, _everyHours) = (destination, everyHours);
@@ -106,7 +106,7 @@ public sealed class DemoService : IRewindService
 
     private void Pretend(IProgress<BackupProgress> progress, CancellationToken cancel)
     {
-        progress.Report(new BackupProgress(0, 0, "Looking through your files..."));
+        progress.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Scanning, FilesDone = 8_214 });
         cancel.WaitHandle.WaitOne(_step * 10);
         cancel.ThrowIfCancellationRequested();
         string[] files =
@@ -117,7 +117,7 @@ public sealed class DemoService : IRewindService
         const long total = 3200 * MB;
         for (var i = 0; i <= 40; i++)
         {
-            progress.Report(new BackupProgress(total * i / 40, total, files[i / 7]));
+            progress.Report(new BackupProgress(total * i / 40, total, files[i / 7]) { FilesDone = 9_069 * i / 40, FilesTotal = 9_069 });
             cancel.WaitHandle.WaitOne(_step * 2);
             cancel.ThrowIfCancellationRequested();
         }

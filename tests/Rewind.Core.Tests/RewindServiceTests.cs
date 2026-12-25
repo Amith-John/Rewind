@@ -40,7 +40,7 @@ public sealed class RewindServiceTests : IDisposable
             WingetPath = "winget",
             ProtectState = false,
             // Tests must never close the real background app.
-            Background = new BackgroundSignal("Rewind.Tests." + Guid.NewGuid().ToString("N")),
+            Background = new BackgroundSignal("Rewind.Tests." + Guid.NewGuid().ToString("N")), News = new Rewind.Core.Service.BackupNews("Rewind.Tests." + Guid.NewGuid().ToString("N")),
         };
         _service = new RewindService(_options);
     }
@@ -185,6 +185,44 @@ public sealed class RewindServiceTests : IDisposable
         }
         finally { old.Kill(); old.WaitForExit(); }
     }
+
+    [Fact]
+    public void Settings_saved_during_a_backup_leave_the_background_app_alone()
+    {
+        SetUp(24);
+        var stopped = false;
+        using var running = _options.Background.Claim(() => stopped = true);
+        _service.SetUp(_pc.Drive, [], 6, duringBackup: true);
+        Assert.Equal(6, _service.Status().EveryHours);
+        _service.SetUp(_pc.Drive, [], 0, duringBackup: true);
+        Assert.Equal(0, _service.Status().EveryHours);
+        Assert.False(stopped);
+
+        var other = _pc.Temp.Folder("other drive");
+        Assert.Throws<InvalidOperationException>(() => _service.SetUp(other, [], 6, duringBackup: true));
+        Assert.Equal(_pc.Drive, _service.Status().Destination);
+    }
+
+    [Fact]
+    public void A_backup_can_be_followed_and_stopped_from_another_window()
+    {
+        SetUp();
+        _pc.File("a.txt");
+        var window = new RewindService(_options);
+        BackupPhase? seen = null;
+        Assert.ThrowsAny<OperationCanceledException>(() => _service.BackUpNow(new Each(_ =>
+        {
+            Assert.Null(_service.BackupElsewhere());
+            seen ??= window.BackupElsewhere()?.Phase;
+            window.StopBackupElsewhere();
+            Thread.Sleep(200);
+        }), default));
+        Assert.Equal(BackupPhase.Preparing, seen);
+        Assert.Null(window.BackupElsewhere());
+        Assert.Empty(_service.Timeline());
+    }
+
+    private sealed class Each(Action<BackupProgress> run) : IProgress<BackupProgress> { public void Report(BackupProgress value) => run(value); }
 
     // ---- Encryption and files
 

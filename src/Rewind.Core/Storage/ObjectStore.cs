@@ -13,7 +13,10 @@ public class ObjectStore(string root)
     /// <summary>Set for an encrypted backup. Pieces are then encrypted, and their names on the drive too.</summary>
     internal BackupKey? Key { get; init; }
 
-    private readonly List<string> _unflushed = [];
+    private List<string> _unflushed = [];
+    private const int LargePiece = 1 << 20;
+    // Two large pieces written at once would make the drive jump between them.
+    private readonly Lock _largeWrite = new();
 
     /// <summary>Pieces left by a backup that was cut short. They are only trusted after being checked.</summary>
     public HashSet<string> Suspects { get; } = [];
@@ -42,7 +45,8 @@ public class ObjectStore(string root)
         {
             // Several files are stored at once, and two of them may hold the same piece.
             var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
-            using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 0)) file.Write(stored);
+            if (stored.Length > LargePiece) lock (_largeWrite) Write(temporary, stored);
+            else Write(temporary, stored);
             try { File.Move(temporary, path, overwrite: true); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException && File.Exists(path) && !IsSuspect(hash))
             {
@@ -50,25 +54,35 @@ public class ObjectStore(string root)
                 File.Delete(temporary);
             }
         });
-        lock (_unflushed) _unflushed.Add(path);
-        lock (Suspects) Suspects.Remove(hash);
+        lock (Suspects)
+        {
+            _unflushed.Add(path);
+            Suspects.Remove(hash);
+        }
         return hash;
+    }
+
+    private static void Write(string path, ReadOnlySpan<byte> bytes)
+    {
+        using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 0);
+        file.Write(bytes);
     }
 
     /// <summary>Makes sure everything written so far has really reached the drive.</summary>
     public void Flush()
     {
-        if (_unflushed.Count == 0) return;
+        // Taken out first, because a cancelled backup may leave this running while the next one starts.
+        var written = Interlocked.Exchange(ref _unflushed, []);
+        if (written.Count == 0) return;
         if (!TryFlushWholeDrive())
         {
-            foreach (var path in _unflushed)
+            foreach (var path in written)
             {
                 if (!File.Exists(path)) continue;
                 using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Write);
                 RandomAccess.FlushToDisk(file);
             }
         }
-        _unflushed.Clear();
     }
 
     // Much faster than flushing thousands of small files, but only works on local drives as administrator.

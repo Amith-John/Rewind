@@ -22,6 +22,14 @@ public abstract class PageViewModel(MainViewModel main) : ObservableObject
     /// <summary>Stops whatever is running and waits for it to end.</summary>
     public virtual Task StopAsync() => Task.CompletedTask;
 
+    /// <summary>A backup started or ended.</summary>
+    /// <param name="outcome">What to tell the person, or null.</param>
+    public virtual Task JobChangedAsync(string? outcome)
+    {
+        if (outcome is not null) Message = outcome;
+        return Task.CompletedTask;
+    }
+
     public virtual Task LoadAsync() => Task.CompletedTask;
 
     /// <summary>Runs something, showing its message if it fails. False when it didn't finish.</summary>

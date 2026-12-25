@@ -272,7 +272,7 @@ public sealed class SetupViewModel : PageViewModel
                 return;
             }
             finished = await Main.WithPasswordAsync(_place.Backups == BackupsHere.NeedsPassword,
-                password => Host.Service.SetUp(path, folders, everyHours, copy, password, newKey));
+                password => Host.Service.SetUp(path, folders, everyHours, copy, password, newKey, Main.Job.IsRunning));
             if (!finished) return;
             Main.RestoreOnly = false;
             await Task.Run(() => Host.Folders.Save(folders));

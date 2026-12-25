@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using Rewind.App.Text;
+using Rewind.App.ViewModels;
 using Rewind.Core.Backup;
 using Rewind.Core.Service;
 using Rewind.Core.Storage;
@@ -105,7 +108,8 @@ internal sealed class Background : IDisposable
         _menu.Busy = true;
         try
         {
-            var progress = new Progress<BackupProgress>(Show);
+            _pace = new BackupPace(CultureInfo.CurrentCulture);
+            var progress = new Reporter<BackupProgress>(Show);
             await Task.Run(() => _service.BackUpNow(progress, backup.Token));
             Log("Backup finished.");
             return true;
@@ -131,10 +135,19 @@ internal sealed class Background : IDisposable
         }
     }
 
+    private BackupPace _pace = new(CultureInfo.CurrentCulture);
+    private DateTime _shown;
+
     private void Show(BackupProgress progress)
     {
-        if (_backup is not null)
-            _icon.Text = progress.BytesTotal > 0 ? $"Rewind is backing up: {100.0 * progress.BytesDone / progress.BytesTotal:0}%" : "Rewind is backing up";
+        var now = DateTime.UtcNow;
+        if (_backup is null) return;
+        _pace.Add(progress, now);
+        if (now - _shown < TimeSpan.FromSeconds(1)) return;
+        _shown = now;
+        // Windows takes no more than 127 letters here.
+        var text = $"Rewind {_pace.PercentText}".TrimEnd() + "\n" + _pace.Describe(now, isShort: true);
+        _icon.Text = text.Length > 127 ? text[..127] : text;
     }
 
     private static void OpenWindow()

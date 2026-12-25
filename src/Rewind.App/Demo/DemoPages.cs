@@ -30,7 +30,9 @@ internal static class DemoPages
                 ((TimelineViewModel)main.Current!).ShowSkipped = true;
                 break;
             case "settings":
+                if (busy) _ = ((TimelineViewModel)main.Current!).BackUpCommand.ExecuteAsync();
                 await main.ShowSetupAsync(SetupMode.Settings);
+                if (busy) await Task.Delay(2500);
                 break;
             case "timeline" or "files" or "preferences" or "restore" or "report":
                 var timeline = (TimelineViewModel)main.Current!;

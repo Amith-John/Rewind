@@ -63,7 +63,8 @@ public interface IRewindService
     /// <param name="copies">Which apps to copy whole. Null keeps the earlier choice.</param>
     /// <param name="password">Opens encrypted backups that this PC doesn't know yet.</param>
     /// <param name="newKey">Encrypts new backups. Show its recovery key first.</param>
-    void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies = null, string? password = null, NewKey? newKey = null);
+    /// <param name="duringBackup">A backup is running. It isn't disturbed, the changes count from the next one, and the place must stay the same.</param>
+    void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies = null, string? password = null, NewKey? newKey = null, bool duringBackup = false);
     /// <summary>Makes a key for new encrypted backups. Slow on purpose.</summary>
     NewKey MakeKey(string password);
     /// <summary>What is in a folder or .rewind file.</summary>
@@ -86,6 +87,9 @@ public interface IRewindService
     SavedFile SaveToFile(string path, string? password, NewKey? newKey, IProgress<BackupProgress> progress, CancellationToken cancel);
 
     void BackUpNow(IProgress<BackupProgress> progress, CancellationToken cancel);
+    /// <summary>How far a backup is that the background app is making, or null when it isn't making one.</summary>
+    BackupProgress? BackupElsewhere() => null;
+    void StopBackupElsewhere() { }
 
     IReadOnlyList<SnapshotInfo> Timeline();
     SnapshotDetails Details(string snapshotId);

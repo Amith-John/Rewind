@@ -30,6 +30,8 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        // Opened from the icon near the clock, this would otherwise be as slow as the scheduled app.
+        Rewind.Core.Service.DrivePriority.UseNormal();
         var options = LaunchOptions.Parse(e.Args);
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         DispatcherUnhandledException += OnUnhandled;

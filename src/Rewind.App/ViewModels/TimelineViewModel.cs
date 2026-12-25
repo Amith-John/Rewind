@@ -16,21 +16,20 @@ public sealed class TimelineViewModel : PageViewModel
     private FileNode? _selectedFile;
     private CancellationTokenSource? _cancel;
     private Task _running = Task.CompletedTask;
-    private bool _isBackingUp, _isCopying, _isDisconnected, _showSkipped, _isIndeterminate, _hasStatus, _canBackUp;
-    private double _percent;
+    private bool _isCopying, _isDisconnected, _showSkipped, _hasStatus, _canBackUp;
     private int _selectedTab;
-    private string _workTitle = "", _currentItem = "", _driveText = "", _lastBackupText = "";
+    private string _currentItem = "", _driveText = "", _lastBackupText = "";
 
     public TimelineViewModel(MainViewModel main) : base(main)
     {
         Unfinished = new UnfinishedViewModel(main);
-        BackUpCommand = new AsyncCommand(() => _running = BackUpAsync(), () => _canBackUp && !IsWorking);
-        CancelCommand = new RelayCommand(Cancel, () => IsWorking);
-        RefreshCommand = new AsyncCommand(LoadAsync, () => !IsWorking);
-        SaveFileCommand = new AsyncCommand(() => _running = SaveFileAsync(), () => _canBackUp && HasBackups && !IsWorking);
-        SettingsCommand = new AsyncCommand(() => main.ShowSetupAsync(SetupMode.Settings), () => !IsWorking && !main.RestoreOnly);
-        SetUpCommand = new AsyncCommand(() => main.ShowSetupAsync(SetupMode.SetUp), () => !IsWorking);
-        CopyCommand = new AsyncCommand(() => _running = CopyAsync(), () => SelectedFile is { Portable.Length: > 0 } && !IsWorking);
+        BackUpCommand = new AsyncCommand(BackUpAsync, () => _canBackUp && !IsWorking);
+        CancelCommand = new RelayCommand(Cancel, () => IsCopying);
+        RefreshCommand = new AsyncCommand(LoadAsync, () => !IsCopying);
+        SaveFileCommand = new AsyncCommand(SaveFileAsync, () => _canBackUp && HasBackups && !IsWorking);
+        SettingsCommand = new AsyncCommand(() => main.ShowSetupAsync(SetupMode.Settings), () => !IsCopying && !main.RestoreOnly);
+        SetUpCommand = new AsyncCommand(() => main.ShowSetupAsync(SetupMode.SetUp), () => !IsCopying);
+        CopyCommand = new AsyncCommand(() => _running = CopyAsync(), () => SelectedFile is { Portable.Length: > 0 } && !IsCopying);
         RestoreCommand = new AsyncCommand(RestoreAsync, CanRestore);
         OlderCommand = new RelayCommand(() => Step(1), () => CanStep(1));
         NewerCommand = new RelayCommand(() => Step(-1), () => CanStep(-1));
@@ -69,15 +68,9 @@ public sealed class TimelineViewModel : PageViewModel
     public bool IsDisconnected { get => _isDisconnected; private set => Set(ref _isDisconnected, value); }
     public bool HasNoBackups => _hasStatus && !IsDisconnected && !IsBusy && Dates.Count == 0;
     public bool HasDetails => _details is not null;
-    public bool IsBackingUp { get => _isBackingUp; private set => Set(ref _isBackingUp, value); }
-    /// <summary>What the progress bar is for.</summary>
-    public string WorkTitle { get => _workTitle; private set => Set(ref _workTitle, value); }
     public bool IsCopying { get => _isCopying; private set => Set(ref _isCopying, value); }
-    private bool IsWorking => IsBackingUp || IsCopying;
-    public double Percent { get => _percent; private set => Set(ref _percent, value); }
-    public bool IsIndeterminate { get => _isIndeterminate; private set => Set(ref _isIndeterminate, value); }
+    private bool IsWorking => Main.Job.IsRunning || IsCopying;
     public string CurrentItem { get => _currentItem; private set => Set(ref _currentItem, value); }
-    public string PercentText => IsIndeterminate ? "" : (Percent / 100).ToString("P0", Host.Culture);
     public bool ShowSkipped { get => _showSkipped; set => Set(ref _showSkipped, value); }
     public string? SkippedSummary => Skipped.Count == 0 ? null : Words.SkippedSummary(Skipped.Count);
     public string DetailsTitle => _details is null ? "" : $"From {_details.PcName}, signed in as {_details.UserName}";
@@ -106,15 +99,20 @@ public sealed class TimelineViewModel : PageViewModel
         }
     }
 
-    public override string? CloseQuestion =>
-        IsSaving ? "A file is still being saved. Stop it and close Rewind?"
-        : IsBackingUp ? "A backup is still running. Stop it and close Rewind?"
-        : IsCopying ? "Files are still being copied. Stop and close Rewind?" : null;
+    public override string? CloseQuestion => IsCopying ? "Files are still being copied. Stop and close Rewind?" : null;
 
     public override async Task StopAsync()
     {
         Cancel();
         await _running;
+    }
+
+    public override async Task JobChangedAsync(string? outcome)
+    {
+        if (Main.Job.IsRunning) Message = null;
+        else await LoadAsync();
+        RefreshCommands();
+        if (outcome is not null) Message = outcome;
     }
 
     public override async Task LoadAsync()
@@ -243,14 +241,17 @@ public sealed class TimelineViewModel : PageViewModel
             })];
     }
 
-    private Task BackUpAsync() => WorkAsync("Backing up", (progress, cancel) =>
+    private Task BackUpAsync() => RunAsync("Backing up", (progress, cancel) =>
     {
         Host.Service.BackUpNow(progress, cancel);
         return "Backup finished.";
     }, "Backup cancelled. Your earlier backups are safe.");
 
-    private bool IsSaving => IsBackingUp && WorkTitle == SavingTitle;
-    private const string SavingTitle = "Saving to a file";
+    private async Task RunAsync(string title, Func<IProgress<BackupProgress>, CancellationToken, string> work, string whenCancelled)
+    {
+        await Main.Job.RunAsync(title, work, whenCancelled);
+        await Main.Reacting;
+    }
 
     private async Task SaveFileAsync()
     {
@@ -282,45 +283,13 @@ public sealed class TimelineViewModel : PageViewModel
             if (!await Try(async () => { if (!await Main.WithPasswordAsync(true, typed => { Host.Service.CheckPassword(file, typed!); right = typed; })) throw new OperationCanceledException(); })) return;
             password = right;
         }
-        await WorkAsync(SavingTitle, (progress, cancel) =>
+        await RunAsync(BackupJob.SavingTitle, (progress, cancel) =>
         {
             var saved = Host.Service.SaveToFile(file, password, newKey, progress, cancel);
             var text = saved.Added == 0 ? $"{file} was already up to date."
                 : $"Added {Words.Count(saved.Added, "backup", "backups", Host.Culture)} to {file}.";
             return saved.Problems == 0 ? text : text + $" {Words.Count(saved.Problems, "damaged part", "damaged parts", Host.Culture)} of the backup couldn't be read.";
         }, there.Backups == BackupsHere.None ? "Stopped. No file was made." : "Stopped. The file still holds what was saved before.");
-    }
-
-    /// <param name="work">Returns what to say when it is done.</param>
-    private async Task WorkAsync(string title, Func<IProgress<BackupProgress>, CancellationToken, string> work, string whenCancelled)
-    {
-        using var cancel = _cancel = new CancellationTokenSource();
-        Message = null;
-        Percent = 0;
-        IsIndeterminate = true;
-        CurrentItem = "Getting ready...";
-        WorkTitle = title;
-        IsBackingUp = true;
-        Raise(nameof(PercentText));
-        RefreshCommands();
-        var progress = new Reporter<BackupProgress>(Show);
-        string? outcome = null;
-        var done = await Try(async () => outcome = await Task.Run(() => work(progress, cancel.Token)));
-        var cancelled = !done && cancel.IsCancellationRequested;
-        _cancel = null;
-        IsBackingUp = false;
-        var failure = Message;
-        await LoadAsync();
-        Message = cancelled ? whenCancelled : failure ?? outcome;
-    }
-
-    private void Show(BackupProgress progress)
-    {
-        if (!IsBackingUp) return;
-        IsIndeterminate = progress.BytesTotal <= 0;
-        Percent = IsIndeterminate ? 0 : Math.Clamp(100.0 * progress.BytesDone / progress.BytesTotal, 0, 100);
-        if (_cancel is { IsCancellationRequested: false }) CurrentItem = progress.CurrentItem;
-        Raise(nameof(PercentText));
     }
 
     private void Cancel()

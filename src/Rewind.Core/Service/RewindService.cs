@@ -29,6 +29,7 @@ public sealed record RewindOptions
     public Func<IReadOnlyList<string>> KnownFolders { get; init; } = FindKnownFolders;
     public TimeProvider Clock { get; init; } = TimeProvider.System;
     public BackgroundSignal Background { get; init; } = new("Rewind.Background");
+    public BackupNews News { get; init; } = new("Rewind");
     /// <summary>Longest part of a .rewind file saved to a path, or 0 for one piece.</summary>
     public Func<string, long> PartBytes { get; init; } = path => DriveSpace.HasSmallFiles(path) ? ArchiveFile.Fat32PartBytes : 0;
     public Func<IReadOnlyList<UninstallEntry>> ReadUninstall { get; init; } = UninstallReader.Read;
@@ -134,7 +135,7 @@ public sealed class RewindService(RewindOptions options) : IRewindService
     /// <summary>Beside the settings. See the app's QuitMark.</summary>
     public const string QuitFile = "quit.txt";
 
-    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies = null, string? password = null, NewKey? newKey = null)
+    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies = null, string? password = null, NewKey? newKey = null, bool duringBackup = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(everyHours);
         if (WhyNotUsable(destination) is { } reason) throw new InvalidOperationException(reason);
@@ -165,7 +166,8 @@ public sealed class RewindService(RewindOptions options) : IRewindService
                 throw new InvalidOperationException("The backups here aren't encrypted, and can't be changed. Choose another folder for encrypted ones.");
         }
         var before = Config();
-        try { SaveSetUp(repo, destination, extraFolders, everyHours, copies); }
+        if (duringBackup && before?.RepositoryId != repo.Id) throw new InvalidOperationException("The place for backups can't be changed while a backup is running.");
+        try { SaveSetUp(repo, destination, extraFolders, everyHours, copies, duringBackup); }
         catch
         {
             // Automatic backups that worked until now must go on as they were.
@@ -180,12 +182,19 @@ public sealed class RewindService(RewindOptions options) : IRewindService
         }
     }
 
-    private void SaveSetUp(Repository repo, string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies)
+    private void SaveSetUp(Repository repo, string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies, bool duringBackup)
     {
         var schedule = new BackupSchedule(options.Runner);
         var before = Config();
         new AppConfig(repo.Id, destination, extraFolders, everyHours, copies ?? before?.Copies, before?.LastFile).Save(options.StateFolder);
         Use(repo);
+        // The background app reads the new settings itself. Stopping it here would stop its backup.
+        if (duringBackup && before?.EveryHours > 0 && everyHours > 0) return;
+        if (duringBackup && everyHours == 0)
+        {
+            schedule.Remove();
+            return;
+        }
         // After the settings are saved, because the background app reads them as soon as it starts. It is told to stop first,
         // so a new version can take the place of the old one.
         options.Background.Stop();
@@ -318,15 +327,48 @@ public sealed class RewindService(RewindOptions options) : IRewindService
 
     public void BackUpNow(IProgress<BackupProgress> progress, CancellationToken cancel)
     {
+        var started = options.Clock.GetUtcNow().UtcDateTime;
+        DrivePriority.UseNormal();
         var repo = Connected();
         RefuseIfDowngraded(repo.Id, repo.IsEncrypted);
-        var (found, problems) = FindApps(repo);
-        var notes = problems.ToList();
-        var apps = WithCopies(found, repo, notes);
+        // Says so now, and not after minutes of getting ready.
+        repo.Lock().Dispose();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        using var teller = options.News.Tell(stop.Cancel);
+        _isTelling = teller is not null;
+        try { BackUp(repo, new Told(progress, teller, started), started, stop.Token); }
+        finally { _isTelling = false; }
+    }
+
+    private volatile bool _isTelling;
+
+    public BackupProgress? BackupElsewhere() => _isTelling ? null : options.News.Read();
+    public void StopBackupElsewhere() => options.News.AskToStop();
+
+    /// <summary>Passes progress on to the window here and to one that may be open elsewhere.</summary>
+    private sealed class Told(IProgress<BackupProgress> here, BackupNews.Teller? elsewhere, DateTime startedUtc) : IProgress<BackupProgress>
+    {
+        public void Report(BackupProgress value)
+        {
+            value = value with { StartedUtc = startedUtc };
+            elsewhere?.Report(value);
+            here.Report(value);
+        }
+    }
+
+    private void BackUp(Repository repo, IProgress<BackupProgress> progress, DateTime started, CancellationToken cancel)
+    {
+        progress.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Preparing });
+        var (apps, notes, registry) = Patience.Run(() =>
+        {
+            var (found, problems) = FindApps(repo);
+            var said = problems.ToList();
+            return (WithCopies(found, repo, said), said, options.CaptureRegistry());
+        }, cancel);
         var roots = Roots(ExtraFolders, apps);
         var scanner = new FileScanner(ExclusionRules.Default(), options.Tokens, [repo.Folder]);
-        new BackupEngine(repo, scanner, options.Tokens, options.OpenShadow, options.Clock) { PcName = options.PcName }
-            .Run(new BackupRequest(roots, apps, options.CaptureRegistry(), notes), progress, cancel);
+        new BackupEngine(repo, scanner, options.Tokens, options.OpenShadow, options.Clock) { PcName = options.PcName, StartedUtc = started }
+            .Run(new BackupRequest(roots, apps, registry, notes), progress, cancel);
         CopyApp(repo.Folder);
     }
 

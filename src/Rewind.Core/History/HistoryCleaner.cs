@@ -8,6 +8,9 @@ public sealed class HistoryCleaner(Repository repo)
     /// <summary>The backup just made, which must stay even if the clock says an older one is newer.</summary>
     public string? Protect { get; set; }
 
+    /// <summary>Stops the tidying early. What is left over goes the next time something is removed.</summary>
+    public CancellationToken Cancel { get; set; }
+
     internal const double LowSpace = 0.05;
     private static readonly IReadOnlySet<string> Nothing = new HashSet<string>();
 
@@ -58,6 +61,7 @@ public sealed class HistoryCleaner(Repository repo)
         foreach (var id in ids) repo.DeleteSnapshot(id);
         foreach (var piece in repo.Objects.List().ToList())
         {
+            if (Cancel.IsCancellationRequested) break;
             if (!used.Contains(piece) && !inProgress.Contains(piece)) repo.Objects.Delete(piece);
         }
         return true;
@@ -70,6 +74,7 @@ public sealed class HistoryCleaner(Repository repo)
         {
             foreach (var id in ids)
             {
+                if (Cancel.IsCancellationRequested) return null;
                 Snapshot snapshot;
                 try { snapshot = repo.Load(id); }
                 catch (DamagedSnapshotException)

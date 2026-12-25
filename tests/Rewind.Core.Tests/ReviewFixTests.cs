@@ -26,7 +26,7 @@ public sealed class ReviewFixTests : IDisposable
         InstallFolder = Path.Combine(_pc.Temp.Path, "installed"), ExePath = _pc.Temp.File("Rewind.exe", "app"), WindowsDrive = @"Q:\",
         Runner = _winget, WingetPath = "winget", Clock = _pc.Clock, ReadUninstall = () => [new("Discord", "Discord", "1", "Discord Inc.", null)],
         CaptureRegistry = () => null, OpenShadow = _ => new LiveFiles(), DriveRoots = () => [_pc.Drive], KnownFolders = () => [], ReadStartMenu = () => [], ServicePrograms = () => [],
-        PcName = pcName, ProtectState = false, Background = new Rewind.Core.Service.BackgroundSignal("Rewind.Tests." + Guid.NewGuid().ToString("N")),
+        PcName = pcName, ProtectState = false, Background = new Rewind.Core.Service.BackgroundSignal("Rewind.Tests." + Guid.NewGuid().ToString("N")), News = new Rewind.Core.Service.BackupNews("Rewind.Tests." + Guid.NewGuid().ToString("N")),
     };
 
     private void PlantHalfWrittenPiece(string content)
