@@ -54,6 +54,12 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
         _skipped.Clear();
         _inProgress.Clear();
         using var _ = OnDrive(repo.Lock);
+        try { return RunLocked(request, progress, cancel); }
+        finally { repo.Objects.Abandon(); } // Nothing is left of it after a finished backup.
+    }
+
+    private Snapshot RunLocked(BackupRequest request, IProgress<BackupProgress>? progress, CancellationToken cancel)
+    {
         cancel.ThrowIfCancellationRequested();
         // The start counts, so a long backup doesn't push the next one back.
         _started = StartedUtc ?? clock.GetUtcNow().UtcDateTime;

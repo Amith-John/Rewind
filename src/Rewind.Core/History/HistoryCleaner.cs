@@ -45,7 +45,7 @@ public sealed class HistoryCleaner(Repository repo)
     public long SpaceInOlderBackups(IReadOnlySet<string> inProgress)
     {
         if (PiecesUsedBy(MustStay()) is not { } used) return 0;
-        return repo.Objects.List().Where(piece => !used.Contains(piece) && !inProgress.Contains(piece)).Sum(repo.Objects.SizeOf);
+        return repo.Objects.Reclaimable(piece => used.Contains(piece) || inProgress.Contains(piece));
     }
 
     /// <summary>The newest backup of every PC, and the one just made.</summary>
@@ -59,11 +59,7 @@ public sealed class HistoryCleaner(Repository repo)
         if (PiecesUsedBy(repo.ListIds().Except(ids)) is not { } used) return false;
 
         foreach (var id in ids) repo.DeleteSnapshot(id);
-        foreach (var piece in repo.Objects.List().ToList())
-        {
-            if (Cancel.IsCancellationRequested) break;
-            if (!used.Contains(piece) && !inProgress.Contains(piece)) repo.Objects.Delete(piece);
-        }
+        repo.Objects.Sweep(piece => used.Contains(piece) || inProgress.Contains(piece), Cancel);
         return true;
     }
 

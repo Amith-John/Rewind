@@ -193,7 +193,10 @@ public sealed class BackupEngineTests : IDisposable
         for (var i = 0; i < 600; i++) Assert.Equal(i % 3 == 0 ? "the same text" : "text " + i, _pc.TextOf(Entry(snapshot, $@"d{i % 20}\{i}.txt")));
         Assert.Equal(401, _pc.Repo.Objects.List().Count());
         Assert.Empty(snapshot.Skipped);
-        Assert.Empty(Directory.GetFiles(Pieces, "*.tmp", SearchOption.AllDirectories));
+        Assert.Empty(Directory.GetFiles(_pc.Repo.Folder, "*.tmp", SearchOption.AllDirectories));
+        // All in one file.
+        Assert.False(Directory.Exists(Pieces));
+        Assert.Single(Directory.GetFiles(Path.Combine(_pc.Repo.Folder, "packs")));
     }
 
     [Fact]

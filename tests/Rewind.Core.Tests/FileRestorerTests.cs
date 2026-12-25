@@ -355,6 +355,7 @@ public sealed class FileRestorerTests : IDisposable
     [Fact]
     public void Lost_backup_drive_stops_the_restore()
     {
+        _pc.Repo.Objects = new ObjectStore(Path.Combine(_pc.Repo.Folder, "objects")); // One file for each piece.
         var path = _pc.File("a.txt", "mine", Older);
         var first = Entry(@"%USERPROFILE%\a.txt", "backup");
         var entries = new[] { first with { Pieces = [first.Pieces[0], new string('0', 64)] }, Entry(@"%USERPROFILE%\b.txt", "backup") };
