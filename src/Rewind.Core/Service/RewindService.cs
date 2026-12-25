@@ -599,10 +599,7 @@ public sealed class RewindService(RewindOptions options) : IRewindService
             claimed.UnionWith(settings.Where(match => !match.IsRegistry).Select(match => match.Location));
             if (app.Copy is not null) claimed.Add(app.Copy.Folder);
             return new AppInBackup(app.Name, app.Version, app.WingetId is not null || app.Copy is not null, settings.Count > 0,
-                settings.Any(match => match.IsGuess), app.IsRuntime, app.WingetId is null && app.Copy is null ? AppInstaller.HowToInstall(app) : null, app.Copy is not null && app.WingetId is null)
-            {
-                Bytes = app.Copy is { } copy ? snapshot.Files.Where(file => PathTokens.IsSameOrInside(file.Path, copy.Folder)).Sum(file => file.Size) : null,
-            };
+                settings.Any(match => match.IsGuess), app.IsRuntime, app.WingetId is null && app.Copy is null ? AppInstaller.HowToInstall(app) : null, app.Copy is not null && app.WingetId is null);
         }).ToList();
         var folders = snapshot.Files.Where(file => file.Kind == EntryKind.File && !claimed.Any(place => PathTokens.IsSameOrInside(file.Path, place)))
             .GroupBy(file => SnapshotFolders.ChoiceFor(file.Path), StringComparer.OrdinalIgnoreCase)
@@ -612,6 +609,46 @@ public sealed class RewindService(RewindOptions options) : IRewindService
         return new SnapshotDetails(snapshot.Id, snapshot.TakenUtc, snapshot.PcName, snapshot.UserName, apps, [.. folders],
             [.. WindowsPreferences.All.Select(group => group.Name)], snapshot.Skipped)
             { FileCount = snapshot.Files.Count(file => file.Kind == EntryKind.File) };
+    }
+
+    public IReadOnlyList<AppShare> AppSizes(string snapshotId)
+    {
+        var (snapshot, catalog) = Load(snapshotId);
+        var owners = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var app in snapshot.Apps)
+        {
+            var places = _matcher.Match(app, catalog).Where(match => !match.IsRegistry).Select(match => match.Location);
+            foreach (var place in app.Copy is null ? places : places.Append(app.Copy.Folder))
+            {
+                var key = place.TrimEnd('\\');
+                if (!owners.TryGetValue(key, out var names)) owners[key] = names = [];
+                names.Add(app.Name);
+            }
+        }
+        var sums = new Dictionary<string, (IReadOnlyList<string> Apps, long Bytes)>();
+        var byPath = owners.GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (var file in snapshot.Files.Where(file => file.Kind == EntryKind.File && file.Size > 0))
+        {
+            // The file itself, then each folder it is in. Folders inside one another may belong to different apps.
+            HashSet<string>? found = null;
+            var isShared = false;
+            for (var path = file.Path.AsSpan(); path.Length > 0; path = path.LastIndexOf('\\') is > 0 and var at ? path[..at] : default)
+            {
+                if (!byPath.TryGetValue(path, out var names)) continue;
+                if (found is null) found = names;
+                else
+                {
+                    if (!isShared) found = [.. found];
+                    isShared = true;
+                    found.UnionWith(names);
+                }
+            }
+            if (found is null) continue;
+            var apps = found.Order(StringComparer.Ordinal).ToList();
+            var together = string.Join('\n', apps);
+            sums[together] = (apps, sums.GetValueOrDefault(together).Bytes + file.Size);
+        }
+        return [.. sums.Values.Select(sum => new AppShare(sum.Apps, sum.Bytes))];
     }
 
     public IReadOnlyList<BrowseItem> Browse(string snapshotId, string portableFolder)

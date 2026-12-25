@@ -78,6 +78,8 @@ internal sealed class FakeService : IRewindService
         Interlocked.Increment(ref Backups);
         Backup(progress, cancel);
     }
+    public IReadOnlyList<AppShare>? Sizes;
+    public IReadOnlyList<AppShare>? AppSizes(string snapshotId) => Sizes;
     public HistoryInfo? Remembered;
     public HistoryInfo? History() => Remembered;
     public BackupProgress? Elsewhere;

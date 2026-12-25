@@ -19,7 +19,7 @@
         <DataTemplate DataType="{x:Type vm:ReportViewModel}"><views:ReportView/></DataTemplate>
     </Window.Resources>
     <Grid x:Name="Root" Background="{StaticResource Ground}" TextElement.Foreground="{StaticResource Ink}">
-        <theme:TimeRings x:Name="Sky"/>
+        <theme:ClockRain x:Name="Sky"/>
         <DockPanel>
             <!-- The running backup, on every page but the home page, which shows more -->
             <Border DockPanel.Dock="Bottom" Background="{StaticResource Panel}" BorderBrush="{StaticResource Hairline}" BorderThickness="0,1,0,0"

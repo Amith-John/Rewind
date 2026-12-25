@@ -12,6 +12,8 @@
     <!-- The whole palette. Amber and red are for warnings and errors only. -->
     <SolidColorBrush x:Key="Ground" Color="#0A0A0B"/>
     <SolidColorBrush x:Key="Panel" Color="#141418"/>
+    <!-- A panel through which the background can just be seen -->
+    <SolidColorBrush x:Key="Glass" Color="#DB141418"/>
     <SolidColorBrush x:Key="Hairline" Color="#27272A"/>
     <SolidColorBrush x:Key="Ink" Color="#F4F4F5"/>
     <SolidColorBrush x:Key="QuietInk" Color="#B2B1BA"/>
@@ -54,8 +56,10 @@
 
     <!-- Buttons -->
     <Style TargetType="Button">
+        <!-- Most pages have buttons in the strip that moves the window. Without this, Windows takes a click there for dragging. -->
+        <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
         <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Background" Value="{StaticResource Ground}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="14,6"/>
@@ -734,7 +738,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="TabControl">
                     <DockPanel KeyboardNavigation.TabNavigation="Local">
-                        <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1">
+                        <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1">
                             <DockPanel>
                                 <TabPanel DockPanel.Dock="Left" IsItemsHost="True" KeyboardNavigation.TabIndex="1"/>
                                 <TextBlock Text="{TemplateBinding Tag}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="16,0,10,0"
@@ -845,7 +849,7 @@
 
     <!-- The panels of the home page and the settings -->
     <Style x:Key="Box" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource Panel}"/>
+        <Setter Property="Background" Value="{StaticResource Glass}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Hairline}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="15,10"/>

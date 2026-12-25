@@ -209,7 +209,7 @@
                 <!-- Older backups, fading into the distance -->
                 <Grid x:Name="Distance" IsHitTestVisible="False"/>
 
-                <Border x:Name="Front" Style="{StaticResource TimeWindow}" Background="{StaticResource Panel}" RenderTransformOrigin="0.5,0">
+                <Border x:Name="Front" Style="{StaticResource TimeWindow}" Background="{StaticResource Glass}" RenderTransformOrigin="0.5,0">
                     <Border.RenderTransform>
                         <TransformGroup>
                             <ScaleTransform x:Name="FrontScale"/>
@@ -257,7 +257,7 @@
                                         <DataTemplate>
                                             <CheckBox IsChecked="{Binding IsTicked}" IsEnabled="{Binding CanTick}" AutomationProperties.Name="{Binding Spoken}"
                                                       HorizontalContentAlignment="Stretch" Margin="4,3">
-                                                <Grid ToolTip="{Binding Hint}">
+                                                <Grid ToolTip="{Binding Hint}" Background="Transparent">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="220"/>
                                                         <ColumnDefinition Width="*"/>

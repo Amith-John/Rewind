@@ -24,11 +24,10 @@ public record SnapshotInfo(string Id, DateTime TakenUtc);
 /// <param name="HasSettings">True when the backup holds settings for it.</param>
 /// <param name="IsGuess">True when any of those settings were matched by name rather than by a known rule.</param>
 public record AppInBackup(string Name, string? Version, bool CanInstall, bool HasSettings, bool IsGuess, bool IsRuntime, string? HowToInstall,
-    bool IsCopied = false)
-{
-    /// <summary>The size of a whole-app copy. Null when unknown.</summary>
-    public long? Bytes { get; init; }
-}
+    bool IsCopied = false);
+
+/// <summary>Files in a backup that belong to these apps together. Usually it is one app; some share a folder.</summary>
+public record AppShare(IReadOnlyList<string> Apps, long Bytes);
 
 /// <param name="IsChosen">Whether it will be copied: the user's choice, or else Rewind's own.</param>
 /// <param name="Warning">Why Rewind wouldn't copy it by itself, or null.</param>
@@ -106,6 +105,8 @@ public interface IRewindService
 
     IReadOnlyList<SnapshotInfo> Timeline();
     SnapshotDetails Details(string snapshotId);
+    /// <summary>What the apps in a backup take up, before compression: copied programs and saved settings files. Slow for a large backup.</summary>
+    IReadOnlyList<AppShare>? AppSizes(string snapshotId) => null;
     IReadOnlyList<BrowseItem> Browse(string snapshotId, string portableFolder);
     /// <summary>Copies chosen files or folders from a backup into another folder.</summary>
     RestoreReport CopyOut(string snapshotId, IReadOnlyList<string> portablePaths, string toFolder, CancellationToken cancel);

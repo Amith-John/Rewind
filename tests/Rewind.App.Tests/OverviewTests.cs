@@ -76,6 +76,27 @@ public sealed class OverviewTests
     }
 
     [Fact]
+    public async Task Sizes_follow_what_is_ticked_and_count_shared_files_once()
+    {
+        var service = Make.SetUpService(0, Make.App("Alpha"), Make.App("Beta"), Make.App("Gamma", settings: false));
+        service.Sizes = [new(["Alpha"], 1L << 20), new(["Alpha", "Beta"], 4L << 20), new(["Beta"], 2L << 20)];
+        var main = Make.Window(service);
+        await main.StartAsync();
+        var page = (TimelineViewModel)main.Current!;
+        await page.Sizing;
+        Assert.Equal(["5 MB", "6 MB", "-"], page.Apps.Select(row => row.Size));
+        Assert.Contains("downloaded", page.Apps[2].Hint);
+        page.Folders[0].IsTicked = false;
+        Assert.Equal("3 of 3 apps selected  ·  7 MB", page.RestoreText);
+        page.Apps[0].IsTicked = false;
+        Assert.Equal("2 of 3 apps selected  ·  6 MB", page.RestoreText);
+        page.Folders[0].IsTicked = true; // 1000 bytes.
+        Assert.Equal("2 of 3 apps and 1 folder selected  ·  6 MB", page.RestoreText);
+        foreach (var row in page.Apps) row.IsTicked = false;
+        Assert.Equal("0 of 3 apps and 1 folder selected  ·  1,000 bytes", page.RestoreText);
+    }
+
+    [Fact]
     public void One_choice_sets_the_whole_schedule()
     {
         var schedule = new ScheduleViewModel { EveryHours = 24 };

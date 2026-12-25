@@ -169,6 +169,12 @@ public sealed class DemoService : IRewindService
         ]) { FileCount = 48_210 };
     }
 
+    public IReadOnlyList<AppShare> AppSizes(string snapshotId) =>
+    [
+        new(["Discord"], 412 * MB), new(["Google Chrome"], 1843 * MB), new(["Microsoft Office 2024"], 38 * MB), new(["OBS Studio"], 64 * MB), new(["Spotify"], 220 * MB),
+        new(["Steam"], 1126 * MB), new(["Visual Studio Code"], 640 * MB), new(["VLC media player"], 2 * MB), new(["Wallpaper Engine"], 5427 * MB),
+    ];
+
     private static AppInBackup App(string name, string version, bool install = true, bool settings = true, bool guess = false,
         bool runtime = false, string? howTo = null) => new(name, version, install, settings, guess, runtime, howTo);
 

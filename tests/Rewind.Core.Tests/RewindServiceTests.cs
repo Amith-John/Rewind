@@ -187,6 +187,19 @@ public sealed class RewindServiceTests : IDisposable
     }
 
     [Fact]
+    public void App_sizes_add_up_to_the_files_that_belong_to_apps()
+    {
+        _winget.Installed.Clear();
+        _winget.Installed.Add("Discord.Discord");
+        _pc.File(@"AppData\Roaming\discord\deep\er\cache.txt", "12345");
+        SetUp();
+        var id = BackUp();
+        var share = Assert.Single(_service.AppSizes(id));
+        Assert.Equal([_service.Details(id).Apps.Single().Name], share.Apps);
+        Assert.Equal(13, share.Bytes);
+    }
+
+    [Fact]
     public void This_pc_remembers_its_backups_while_the_drive_is_away()
     {
         SetUp();

@@ -48,7 +48,44 @@ public sealed class TimelineViewModel : PageViewModel
     public string BackUpText => Job.IsRunning ? "Backing up" : "Back up now";
     /// <summary>Why Restore is off, or how much would be restored.</summary>
     public string RestoreText => Job.IsRunning ? "Restoring is available after this backup" : IsDisconnected ? $"Connect {_status?.Destination ?? "the drive"} to restore"
-        : Apps.Count == 0 ? "" : $"{Apps.Where(row => row.IsTicked).Sum(row => row.Members.Count).ToString("N0", Host.Culture)} of {Words.Count(Apps.Sum(row => row.Members.Count), "app", "apps", Host.Culture)} selected";
+        : Apps.Count == 0 ? "" : $"{Apps.Where(row => row.IsTicked).Sum(row => row.Members.Count).ToString("N0", Host.Culture)} of {Words.Count(Apps.Sum(row => row.Members.Count), "app", "apps", Host.Culture)}{SelectedFolders} selected{SelectedSize}";
+
+    private IReadOnlyList<AppShare>? _sizes;
+
+    /// <summary>The working out of what each app takes up, so callers can wait for it.</summary>
+    public Task Sizing { get; private set; } = Task.CompletedTask;
+
+    private string SelectedFolders => Folders.Count(folder => folder.IsTicked) is > 0 and var count ? $" and {Words.Count(count, "folder", "folders", Host.Culture)}" : "";
+
+    /// <summary>Everything ticked, each file once. Folders of files never hold what belongs to an app.</summary>
+    private string SelectedSize
+    {
+        get
+        {
+            if (_sizes is null || _details is null) return "";
+            var names = Apps.Where(row => row.IsTicked).SelectMany(row => row.Members).Select(app => app.Name).ToHashSet();
+            var folders = Folders.Where(folder => folder.IsTicked).Select(folder => folder.Portable).ToHashSet();
+            var bytes = _sizes.Where(share => share.Apps.Any(names.Contains)).Sum(share => share.Bytes) + _details.Folders.Where(folder => folders.Contains(folder.Portable)).Sum(folder => folder.Bytes);
+            return $"  ·  {Words.Size(bytes, Host.Culture)}";
+        }
+    }
+
+    private async Task SizeAsync(string id)
+    {
+        IReadOnlyList<AppShare>? sizes;
+        // A backup that can't be read has already said so.
+        try { sizes = await Task.Run(() => Host.Service.AppSizes(id)); }
+        catch (Exception) { return; }
+        if (sizes is null || SelectedDate?.Id != id || _details?.Id != id) return;
+        _sizes = sizes;
+        foreach (var row in Apps)
+        {
+            var bytes = sizes.Where(share => row.Members.Any(app => share.Apps.Contains(app.Name))).Sum(share => share.Bytes);
+            row.ShowSize(bytes > 0 ? Words.Size(bytes, Host.Culture) : null);
+        }
+        Raise(nameof(HasSizes));
+        Raise(nameof(RestoreText));
+    }
     public string? WhyOff => Job.IsRunning ? "Available after this backup" : IsDisconnected ? "Connect the backup drive first" : null;
     public bool HasSizes => Apps.Any(row => row.Size.Length > 0);
     public string AppsCount => Apps.Sum(row => row.Members.Count).ToString("N0", Host.Culture);
@@ -222,6 +259,7 @@ public sealed class TimelineViewModel : PageViewModel
     private async Task LoadDetailsAsync(DateEntry? date)
     {
         _details = null;
+        _sizes = null;
         SelectedFile = null;
         ShowSkipped = false;
         Apps.Clear();
@@ -245,6 +283,7 @@ public sealed class TimelineViewModel : PageViewModel
             foreach (var name in details.Preferences) Add(Preferences, new PreferenceRow(name));
             foreach (var item in details.Skipped) Skipped.Add(item);
             RaiseDetails();
+            Sizing = SizeAsync(date.Id);
         });
     }
 
@@ -282,7 +321,7 @@ public sealed class TimelineViewModel : PageViewModel
                 _ => "Install by hand",
             };
             if (app.IsGuess) action += " (best guess)";
-            yield return new AppRow(app.Name, app.Version, action, app.CanInstall ? null : app.HowToInstall, [app]) { Size = app.Bytes is { } bytes ? Words.Size(bytes, Host.Culture) : "" };
+            yield return new AppRow(app.Name, app.Version, action, app.CanInstall ? null : app.HowToInstall, [app]);
         }
 
         var runtimes = apps.Where(a => a.IsRuntime).ToList();
