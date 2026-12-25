@@ -5,7 +5,14 @@ using Rewind.Core.Service;
 
 namespace Rewind.App.ViewModels;
 
-public sealed record DateEntry(string Id, string Label, string Ago);
+public sealed record DateEntry(string Id, string Label, string Ago)
+{
+    public string Day { get; init; } = "";
+    public string Time { get; init; } = "";
+    /// <summary>How much was new, or a dash.</summary>
+    public string Size { get; init; } = "-";
+    public string Spoken => $"{Label}, {Ago}" + (Size == "-" ? "" : $", {Size} new");
+}
 
 /// <summary>One line in the list of apps. "Support components" stands for all the runtimes at once.</summary>
 public sealed class AppRow(string name, string? version, string action, string? hint, IReadOnlyList<AppInBackup> members) : ObservableObject
@@ -20,6 +27,8 @@ public sealed class AppRow(string name, string? version, string action, string? 
     public bool CanTick => Members.Any(app => app.CanInstall || app.HasSettings);
     public bool IsTicked { get => _isTicked; set => Set(ref _isTicked, value); }
     public string Spoken => $"{Name}: {Action}";
+    /// <summary>Known for whole-app copies only.</summary>
+    public string Size { get; init; } = "";
 }
 
 public sealed class PreferenceRow(string name) : ObservableObject

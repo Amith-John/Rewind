@@ -1,0 +1,184 @@
+<UserControl x:Class="Rewind.App.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:theme="clr-namespace:Rewind.App.Theme"
+             Focusable="False">
+    <DockPanel>
+        <ContentControl DockPanel.Dock="Top" Style="{StaticResource TopBar}">
+            <StackPanel Orientation="Horizontal">
+                <Button Content="Back" Command="{Binding BackCommand}" Style="{StaticResource Cell}" MinWidth="108"/>
+                <Button Content="{Binding ContinueText, Mode=OneWay}" Command="{Binding ContinueCommand}" Style="{StaticResource MainCell}" Width="136"/>
+            </StackPanel>
+        </ContentControl>
+        <DockPanel Margin="24,2,24,16">
+            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                <theme:PixelText Text="Settings" CellSize="5" HorizontalAlignment="Left" AutomationProperties.HeadingLevel="Level1"/>
+                <TextBlock Text="{Binding Standing, Mode=OneWay}" Style="{StaticResource Quiet}" Margin="0,10,0,0"/>
+                <TextBlock Text="{Binding Message}" Style="{StaticResource Body}" Margin="0,10,0,0" Foreground="{StaticResource Red}" AutomationProperties.LiveSetting="Polite" Visibility="{Binding Message, Converter={StaticResource Show}}"/>
+                <TextBlock Text="{Binding Reason, Mode=OneWay}" Style="{StaticResource Body}" Margin="0,10,0,0" Foreground="{StaticResource Red}" Visibility="{Binding Reason, Converter={StaticResource Show}}"/>
+            </StackPanel>
+
+            <Border DockPanel.Dock="Left" Width="232" Margin="0,0,12,0" VerticalAlignment="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource Hairline}" BorderThickness="1,1,1,0">
+                <ListBox x:Name="Names" Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource SectionRow}"
+                         SelectionChanged="OnName" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Sections">
+                    <ListBoxItem Content="01 / Drive"/>
+                    <ListBoxItem Content="02 / Schedule"/>
+                    <ListBoxItem Content="03 / Folders"/>
+                    <ListBoxItem Content="04 / Apps copied whole"/>
+                    <ListBoxItem Content="05 / Encryption"/>
+                </ListBox>
+            </Border>
+
+            <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" Focusable="False" ScrollChanged="OnScrolled">
+            <StackPanel x:Name="Sections" Margin="0,0,14,0">
+                <Border x:Name="Drive" Style="{StaticResource Box}" Padding="19,14,19,16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock Text="01 / DRIVE" Style="{StaticResource Caption}" AutomationProperties.HeadingLevel="Level2"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Margin="16,0,0,0">
+                                <Button Content="Choose another" Command="{Binding ChooseAnotherCommand}" Width="190"/>
+                                <TextBlock Text="{Binding WhyNoChoice, Mode=OneWay}" FontSize="11" Foreground="{StaticResource QuietInk}" HorizontalAlignment="Right" Margin="0,8,0,0" Visibility="{Binding WhyNoChoice, Converter={StaticResource Show}}"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Drive.DriveName}" Style="{StaticResource Figure}"/>
+                                <TextBlock Text="{Binding Drive.DriveLine}" Style="{StaticResource Quiet}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <StackPanel Visibility="{Binding Drive.HasSpace, Converter={StaticResource Show}}">
+                            <theme:ShareBar Height="18" Count="60" Margin="0,14,0,12" First="{Binding Drive.BackupShare}" Second="{Binding Drive.OtherShare}" AutomationProperties.Name="{Binding Drive.BackupsText}"/>
+                            <WrapPanel>
+                                <StackPanel Orientation="Horizontal"><Rectangle Width="8" Height="8" Fill="{StaticResource Violet}" VerticalAlignment="Center"/><TextBlock Text="{Binding Drive.BackupsText}" Style="{StaticResource Legend}" FontSize="12.5" Margin="6,0,28,0"/></StackPanel>
+                                <StackPanel Orientation="Horizontal"><Rectangle Width="8" Height="8" Fill="{StaticResource QuietInk}" VerticalAlignment="Center"/><TextBlock Text="{Binding Drive.OtherText}" Style="{StaticResource Legend}" FontSize="12.5" Margin="6,0,28,0"/></StackPanel>
+                                <StackPanel Orientation="Horizontal"><Rectangle Width="8" Height="8" Fill="#2F2F35" Stroke="#66656D" VerticalAlignment="Center"/><TextBlock Text="{Binding Drive.FreeLegend}" Style="{StaticResource Legend}" FontSize="12.5"/></StackPanel>
+                            </WrapPanel>
+                        </StackPanel>
+                        <StackPanel Margin="0,16,0,0" Visibility="{Binding IsChoosing, Converter={StaticResource Show}}">
+                <ListBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" ItemContainerStyle="{StaticResource DriveItem}"
+                         Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled" AutomationProperties.Name="Places for backups">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Right" Padding="8,2" Margin="12,0,0,0" VerticalAlignment="Center"
+                                            BorderBrush="{StaticResource Violet}" BorderThickness="1"
+                                            Visibility="{Binding HasBackups, Converter={StaticResource Show}}">
+                                        <TextBlock Text="HAS REWIND BACKUPS" Foreground="{StaticResource Violet}" FontSize="11" FontWeight="SemiBold"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding Label}" Style="{StaticResource Subheading}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                                <TextBlock Text="{Binding Free}" Style="{StaticResource Quiet}" Visibility="{Binding Free, Converter={StaticResource Show}}"/>
+                                <TextBlock Text="{Binding Reason}" Style="{StaticResource Body}" Margin="0,6,0,0"
+                                           Foreground="{StaticResource Red}"
+                                           Visibility="{Binding Reason, Converter={StaticResource Show}}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="No drives found. Plug one in and press Refresh." Style="{StaticResource Body}" Margin="0,0,0,8"
+                           Visibility="{Binding HasNoChoices, Converter={StaticResource Show}}"/>
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="Choose a network or other folder" Command="{Binding ChooseFolderCommand}" Margin="0,0,8,0"/>
+                    <Button Content="Open a .rewind file" Command="{Binding OpenFileCommand}" Margin="0,0,8,0"
+                            Visibility="{Binding IsChoosingForBackup, Converter={StaticResource Hide}}"/>
+                    <Button Content="Refresh" Command="{Binding RefreshCommand}"/>
+                </StackPanel>
+
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="Schedule" Style="{StaticResource Box}" Padding="19,14,19,16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock Text="02 / SCHEDULE" Style="{StaticResource Caption}" AutomationProperties.HeadingLevel="Level2"/>
+                        </DockPanel>
+                        <StackPanel DataContext="{Binding Schedule}">
+                            <WrapPanel>
+                                <RadioButton GroupName="Pick" Style="{StaticResource Choice}" Content="Every hour" IsChecked="{Binding Pick, Converter={StaticResource Is}, ConverterParameter=1}"/><RadioButton GroupName="Pick" Style="{StaticResource Choice}" Content="Every 6 hours" IsChecked="{Binding Pick, Converter={StaticResource Is}, ConverterParameter=6}"/><RadioButton GroupName="Pick" Style="{StaticResource Choice}" Content="Every 12 hours" IsChecked="{Binding Pick, Converter={StaticResource Is}, ConverterParameter=12}"/>
+                                <RadioButton GroupName="Pick" Style="{StaticResource Choice}" Content="Every day" IsChecked="{Binding Pick, Converter={StaticResource Is}, ConverterParameter=24}"/><RadioButton GroupName="Pick" Style="{StaticResource Choice}" Content="Every week" IsChecked="{Binding Pick, Converter={StaticResource Is}, ConverterParameter=168}"/><RadioButton GroupName="Pick" Style="{StaticResource Choice}" Content="Custom" IsChecked="{Binding Pick, Converter={StaticResource Is}, ConverterParameter=0}"/><RadioButton GroupName="Pick" Style="{StaticResource Choice}" Content="Only when I ask" IsChecked="{Binding Pick, Converter={StaticResource Is}, ConverterParameter=-1}"/>
+                            </WrapPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,8" Visibility="{Binding ShowsCustom, Converter={StaticResource Show}}">
+                            <TextBlock Text="Every" Style="{StaticResource Body}" VerticalAlignment="Center"/>
+                            <TextBox Text="{Binding Number, UpdateSourceTrigger=PropertyChanged}" Width="64" MaxLength="4" Margin="10,0,14,0"
+                                     AutomationProperties.Name="Number of hours or days between backups"/>
+                            <RadioButton GroupName="Unit" Content="hours" IsChecked="{Binding InHours}" Margin="0,0,16,0" VerticalAlignment="Center"/>
+                            <RadioButton GroupName="Unit" Content="days" IsChecked="{Binding InDays}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Problem}" Style="{StaticResource Body}" Foreground="{StaticResource Red}" Margin="0,2,0,8"
+                                   Visibility="{Binding Problem, Converter={StaticResource Show}}"/>
+                        </StackPanel>
+                        <TextBlock Text="{Binding NextText, Mode=OneWay}" Style="{StaticResource Body}" Margin="0,2,0,4"/>
+                        <TextBlock Text="With a schedule, Rewind starts with Windows and waits near the clock. It shows a small box before each backup, so you can put it off." Style="{StaticResource Quiet}"/>
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="Folders" Style="{StaticResource Box}" Padding="19,14,19,16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock Text="03 / FOLDERS" Style="{StaticResource Caption}" AutomationProperties.HeadingLevel="Level2"/>
+                        </DockPanel>
+                            <TextBlock Text="Your own files are already included. Add others here, such as game folders." Style="{StaticResource Quiet}" Margin="0,2,0,8"/>
+                            <ItemsControl ItemsSource="{Binding ExtraFolders}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,0,0,6">
+                                            <Button DockPanel.Dock="Right" Content="Remove" AutomationProperties.HelpText="{Binding}"
+                                                    Command="{Binding DataContext.RemoveFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <TextBlock Text="{Binding}" Style="{StaticResource Body}" VerticalAlignment="Center" TextWrapping="NoWrap"
+                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding}" Margin="0,0,12,0"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Content="Add a folder" Command="{Binding AddFolderCommand}" HorizontalAlignment="Left"/>
+
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="Apps" Style="{StaticResource Box}" Padding="19,14,19,16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding CopyTotal, Mode=OneWay}" FontSize="11" Foreground="{StaticResource QuietInk}"/><TextBlock Text="04 / APPS COPIED WHOLE" Style="{StaticResource Caption}" AutomationProperties.HeadingLevel="Level2"/>
+                        </DockPanel>
+                            <TextBlock Text="These apps can't be reinstalled automatically, so Rewind saves the ticked ones whole and puts them back in the same place. Suitable apps you install later are added by themselves. Keep installers too, because a copy may not always work."
+                                       Style="{StaticResource Quiet}" Margin="0,2,0,8"/>
+                            <TextBlock Text="Looking for apps..." Style="{StaticResource Body}" Visibility="{Binding IsFindingApps, Converter={StaticResource Show}}"/>
+                            <TextBlock Text="No apps need this." Style="{StaticResource Body}" Visibility="{Binding HasNoCopyApps, Converter={StaticResource Show}}"/>
+                            <ItemsControl ItemsSource="{Binding CopyApps}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsTicked}" AutomationProperties.Name="{Binding Spoken}" Margin="0,3">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" Style="{StaticResource Body}"/>
+                                                <TextBlock Text="{Binding Info}" Style="{StaticResource Quiet}"/>
+                                            </StackPanel>
+                                        </CheckBox>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="Encryption" Style="{StaticResource Box}" Padding="19,14,19,16" Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock Text="05 / ENCRYPTION" Style="{StaticResource Caption}" AutomationProperties.HeadingLevel="Level2"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <CheckBox DockPanel.Dock="Right" Content="Encrypt" IsChecked="{Binding Encrypt}" VerticalAlignment="Center" Margin="16,0,0,0"
+                                      AutomationProperties.Name="Encrypt these backups" Visibility="{Binding CanEncrypt, Converter={StaticResource Show}}"/>
+                            <TextBlock Text="{Binding EncryptionWarning, Mode=OneWay}" Style="{StaticResource Body}"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+            </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </DockPanel>
+</UserControl>

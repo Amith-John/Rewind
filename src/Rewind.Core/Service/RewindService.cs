@@ -367,9 +367,62 @@ public sealed class RewindService(RewindOptions options) : IRewindService
         }, cancel);
         var roots = Roots(ExtraFolders, apps);
         var scanner = new FileScanner(ExclusionRules.Default(), options.Tokens, [repo.Folder]);
-        new BackupEngine(repo, scanner, options.Tokens, options.OpenShadow, options.Clock) { PcName = options.PcName, StartedUtc = started }
+        var snapshot = new BackupEngine(repo, scanner, options.Tokens, options.OpenShadow, options.Clock) { PcName = options.PcName, StartedUtc = started }
             .Run(new BackupRequest(roots, apps, registry, notes), progress, cancel);
         CopyApp(repo.Folder);
+        Remember(repo, NoteOn(snapshot));
+    }
+
+    private static BackupNote NoteOn(Snapshot snapshot) => new(snapshot.Id, snapshot.Stats?.NewBytes, snapshot.Stats?.Seconds,
+        snapshot.Files.Count(file => file.Kind == EntryKind.File), snapshot.Apps.Count, snapshot.Skipped.Count);
+
+    private HistoryInfo? Remember(Repository repo, BackupNote? news = null)
+    {
+        try
+        {
+            var place = Path.GetDirectoryName(repo.Folder)!;
+            var (free, total) = repo.Space();
+            var root = Path.GetPathRoot(place)!;
+            string? name = null;
+            try { name = root.Length == 3 ? new DriveInfo(root).VolumeLabel : null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            var before = HistoryInfo.Load(options.StateFolder, repo.Id);
+            var now = (before ?? new HistoryInfo(repo.Id, null, place, 0, 0, default, null, null, []))
+                .With(repo.ListIds(), news) with { DriveName = string.IsNullOrWhiteSpace(name) ? null : name, Place = place, BytesFree = free, BytesTotal = total, SeenUtc = options.Clock.GetUtcNow().UtcDateTime };
+            // Not every look needs writing down.
+            if (before is null || news is not null || now.SeenUtc - before.SeenUtc > TimeSpan.FromHours(1) || !before.Backups.SequenceEqual(now.Backups) || before.Place != place) Keep(now);
+            return now;
+        }
+        catch (IOException) { return null; }
+    }
+
+    // Before the first set-up the folder isn't protected yet, and then nothing is kept.
+    private void Keep(HistoryInfo info)
+    {
+        if (Config() is not null) info.Save(options.StateFolder);
+    }
+
+    public HistoryInfo? History()
+    {
+        if (_file is not null) return null;
+        var config = Config();
+        if (FindRepository(config) is { } repo) return Remember(repo);
+        return config is null ? null : HistoryInfo.Load(options.StateFolder, config.RepositoryId);
+    }
+
+    public HistoryInfo? MeasureBackups()
+    {
+        if (History() is not { } info || _opened is not { } repo || repo.Id != info.RepositoryId) return null;
+        var newest = info.Backups.FirstOrDefault()?.Id;
+        if (info.BackupBytes is not null && info.MeasuredFor == newest) return info;
+        try
+        {
+            var bytes = new DirectoryInfo(repo.Folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length);
+            info = info with { BackupBytes = bytes, MeasuredFor = newest };
+            Keep(info);
+            return info;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>The extra folders chosen during set-up.</summary>
@@ -546,7 +599,10 @@ public sealed class RewindService(RewindOptions options) : IRewindService
             claimed.UnionWith(settings.Where(match => !match.IsRegistry).Select(match => match.Location));
             if (app.Copy is not null) claimed.Add(app.Copy.Folder);
             return new AppInBackup(app.Name, app.Version, app.WingetId is not null || app.Copy is not null, settings.Count > 0,
-                settings.Any(match => match.IsGuess), app.IsRuntime, app.WingetId is null && app.Copy is null ? AppInstaller.HowToInstall(app) : null, app.Copy is not null && app.WingetId is null);
+                settings.Any(match => match.IsGuess), app.IsRuntime, app.WingetId is null && app.Copy is null ? AppInstaller.HowToInstall(app) : null, app.Copy is not null && app.WingetId is null)
+            {
+                Bytes = app.Copy is { } copy ? snapshot.Files.Where(file => PathTokens.IsSameOrInside(file.Path, copy.Folder)).Sum(file => file.Size) : null,
+            };
         }).ToList();
         var folders = snapshot.Files.Where(file => file.Kind == EntryKind.File && !claimed.Any(place => PathTokens.IsSameOrInside(file.Path, place)))
             .GroupBy(file => SnapshotFolders.ChoiceFor(file.Path), StringComparer.OrdinalIgnoreCase)
@@ -554,7 +610,8 @@ public sealed class RewindService(RewindOptions options) : IRewindService
             .Select(group => new FolderInBackup(group.Key!, SnapshotFolders.LabelFor(group.Key!), group.Sum(file => file.Size), group.Count()))
             .OrderBy(folder => folder.Label, StringComparer.CurrentCultureIgnoreCase);
         return new SnapshotDetails(snapshot.Id, snapshot.TakenUtc, snapshot.PcName, snapshot.UserName, apps, [.. folders],
-            [.. WindowsPreferences.All.Select(group => group.Name)], snapshot.Skipped);
+            [.. WindowsPreferences.All.Select(group => group.Name)], snapshot.Skipped)
+            { FileCount = snapshot.Files.Count(file => file.Kind == EntryKind.File) };
     }
 
     public IReadOnlyList<BrowseItem> Browse(string snapshotId, string portableFolder)

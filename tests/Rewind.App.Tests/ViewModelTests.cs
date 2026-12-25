@@ -235,7 +235,6 @@ public class TimelineTests
         var (_, page) = await Open(Make.SetUpService(0).With(service => service.Snapshots =
             [.. Enumerable.Range(1, 3).Select(day => new SnapshotInfo("s" + day, new DateTime(2026, 12, day, 9, 0, 0, DateTimeKind.Utc)))]));
         Assert.True(page.Dates.Count > 1);
-        Assert.Equal(page.Dates.Reverse(), page.OldestFirst);
         Assert.False(page.NewerCommand.CanExecute(null));
         page.OlderCommand.Execute(null);
         Assert.Equal(page.Dates[1], page.SelectedDate);

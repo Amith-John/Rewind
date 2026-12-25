@@ -6,6 +6,8 @@
     <theme:VisibleWhen x:Key="Hide" Invert="True"/>
     <theme:Caps x:Key="Caps"/>
     <theme:Ordinal x:Key="Ordinal"/>
+    <theme:IsValue x:Key="Is"/>
+    <theme:LessMargin x:Key="LessMargin"/>
 
     <!-- The whole palette. Amber and red are for warnings and errors only. -->
     <SolidColorBrush x:Key="Ground" Color="#0A0A0B"/>
@@ -171,6 +173,7 @@
                             <Path Canvas.Top="2" Fill="{StaticResource Violet}" Data="{StaticResource Mark}"/>
                             <Path Fill="{StaticResource Ink}" Data="{StaticResource Mark}"/>
                         </Canvas>
+                        <TextBlock DockPanel.Dock="Left" Text="REWIND" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0"/>
                         <ContentPresenter HorizontalAlignment="Right" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"/>
                     </DockPanel>
                 </ControlTemplate>
@@ -758,7 +761,7 @@
                     <Border x:Name="Face" Background="Transparent" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,1,0">
                         <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" Padding="12,7">
                             <TextBlock x:Name="Words" Foreground="{TemplateBinding Foreground}">
-                                <Run Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/> / <Run Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay, Converter={StaticResource Caps}}"/>
+                                <Run Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/> / <Run Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay, Converter={StaticResource Caps}}"/><Run Text="  "/><Run FontSize="11" FontWeight="Normal" Text="{Binding (theme:Note.Text), RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/>
                             </TextBlock>
                         </Border>
                     </Border>
@@ -838,6 +841,130 @@
         <Setter Property="Background" Value="{StaticResource Ground}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
         <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+
+    <!-- The panels of the home page and the settings -->
+    <Style x:Key="Box" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource Panel}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Hairline}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="15,10"/>
+    </Style>
+    <Style x:Key="Caption" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource QuietInk}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style x:Key="Figure" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style x:Key="FactName" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource QuietInk}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style x:Key="Fact" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="DockPanel.Dock" Value="Right"/>
+    </Style>
+    <Style x:Key="Legend" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource QuietInk}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Margin" Value="6,0,14,0"/>
+    </Style>
+
+    <!-- One of a row of choices, drawn as a button that stays pressed -->
+    <Style x:Key="Choice" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Margin" Value="0,0,-1,8"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid>
+                        <Border x:Name="Face" Background="{StaticResource Ground}" BorderBrush="{StaticResource Outline}" BorderThickness="1"/>
+                        <TextBlock x:Name="Words" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Caps}}"
+                                   Foreground="{TemplateBinding Foreground}" Margin="16,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border x:Name="Ring" BorderThickness="2" BorderBrush="{StaticResource Violet}" Visibility="Collapsed"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Violet}"/></Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="{StaticResource Ink}"/>
+                            <Setter TargetName="Words" Property="Foreground" Value="{StaticResource Ground}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Visibility" Value="Visible"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A backup in the list of dates -->
+    <Style x:Key="DateRow" TargetType="ListBoxItem">
+        <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Face" Height="24" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" Padding="11,0,14,0">
+                        <DockPanel>
+                            <TextBlock x:Name="Day" Text="{Binding Day}" Width="96" VerticalAlignment="Center" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" VerticalAlignment="Center" Foreground="{StaticResource QuietInk}"/>
+                            <TextBlock Text="{Binding Time}" VerticalAlignment="Center" Foreground="{StaticResource QuietInk}"/>
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{StaticResource Hairline}"/></Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="#1E1B2B"/>
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Violet}"/>
+                            <Setter TargetName="Day" Property="FontWeight" Value="Bold"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Day" Property="Foreground" Value="{StaticResource Violet}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A section in the list beside the settings -->
+    <Style x:Key="SectionRow" TargetType="ListBoxItem">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="{StaticResource QuietInk}"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Face" Height="44" Background="Transparent" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1">
+                        <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" Padding="12,0">
+                            <TextBlock FontWeight="Bold" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"
+                                       Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Caps}}"/>
+                        </Border>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Violet}"/></Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="{StaticResource Ink}"/>
+                            <Setter Property="Foreground" Value="{StaticResource Ground}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource Violet}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- The arrows that step through time: stair-step chevrons -->

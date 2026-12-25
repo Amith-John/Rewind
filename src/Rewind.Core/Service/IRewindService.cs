@@ -24,7 +24,11 @@ public record SnapshotInfo(string Id, DateTime TakenUtc);
 /// <param name="HasSettings">True when the backup holds settings for it.</param>
 /// <param name="IsGuess">True when any of those settings were matched by name rather than by a known rule.</param>
 public record AppInBackup(string Name, string? Version, bool CanInstall, bool HasSettings, bool IsGuess, bool IsRuntime, string? HowToInstall,
-    bool IsCopied = false);
+    bool IsCopied = false)
+{
+    /// <summary>The size of a whole-app copy. Null when unknown.</summary>
+    public long? Bytes { get; init; }
+}
 
 /// <param name="IsChosen">Whether it will be copied: the user's choice, or else Rewind's own.</param>
 /// <param name="Warning">Why Rewind wouldn't copy it by itself, or null.</param>
@@ -34,7 +38,11 @@ public record CopyableApp(string Name, string Folder, long Bytes, bool IsChosen,
 public record FolderInBackup(string Portable, string Label, long Bytes, int FileCount);
 
 public record SnapshotDetails(string Id, DateTime TakenUtc, string PcName, string UserName, IReadOnlyList<AppInBackup> Apps,
-    IReadOnlyList<FolderInBackup> Folders, IReadOnlyList<string> Preferences, IReadOnlyList<SkippedItem> Skipped);
+    IReadOnlyList<FolderInBackup> Folders, IReadOnlyList<string> Preferences, IReadOnlyList<SkippedItem> Skipped)
+{
+    /// <summary>All files, also those that belong to apps.</summary>
+    public int FileCount { get; init; }
+}
 
 public record BrowseItem(string Portable, string Name, bool IsFolder, long Bytes, DateTime ModifiedUtc);
 
@@ -90,6 +98,11 @@ public interface IRewindService
     /// <summary>How far a backup is that the background app is making, or null when it isn't making one.</summary>
     BackupProgress? BackupElsewhere() => null;
     void StopBackupElsewhere() { }
+
+    /// <summary>What is known about the backups, also while the drive is away. Null when there is nothing to tell.</summary>
+    HistoryInfo? History() => null;
+    /// <summary>Works out how much room the backups take, unless that is known already. Slow. Null when it can't be done now.</summary>
+    HistoryInfo? MeasureBackups() => null;
 
     IReadOnlyList<SnapshotInfo> Timeline();
     SnapshotDetails Details(string snapshotId);

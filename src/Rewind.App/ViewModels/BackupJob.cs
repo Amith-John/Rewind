@@ -37,12 +37,44 @@ public sealed class BackupJob : ObservableObject
     public bool IsIndeterminate { get => _isIndeterminate; private set => Set(ref _isIndeterminate, value); }
     public string CurrentItem { get => _currentItem; private set => Set(ref _currentItem, value); }
     public string Detail { get => _detail; private set => Set(ref _detail, value); }
-    public string Note => "You can keep using Rewind. New settings count from the next backup. Restoring and changing the drive must wait.";
-
     public string? CloseQuestion => !IsRunning || _isElsewhere ? null
         : Title == SavingTitle ? "A file is still being saved. Stop it and close Rewind?" : "A backup is still running. Stop it and close Rewind?";
 
     public const string SavingTitle = "Saving to a file";
+
+    // For the large view on the home page.
+    private BackupProgress? _latest;
+    public double Fraction => Percent / 100;
+    public bool ShowsPhases => Title != SavingTitle;
+    /// <summary>The percentage, or what is going on while there is none yet.</summary>
+    public string Headline => PercentText.Length > 0 ? PercentText : _phase switch
+    {
+        BackupPhase.Scanning => "Looking for files",
+        BackupPhase.Finishing => "Finishing",
+        _ => "Getting ready",
+    };
+    public string LeftText => _stopping ? "Stopping..." : _pace.LeftText(_host.UtcNow);
+    public string StartedText => _latest?.StartedUtc is { } started ? $"Started {_host.Local(started).ToString("t", _host.Culture)}" : "";
+    public IReadOnlyList<PhaseStep> Phases => [.. new[] { "Getting ready", "Looking for files", "Copying", "Finishing" }
+        .Select((name, at) => new PhaseStep($"{at + 1:00} {name}" + (at < (int)(_phase ?? 0) ? " · Done" : ""), at < (int)(_phase ?? 0), at == (int)(_phase ?? 0)))];
+    private bool HasTotals => _latest is { Phase: BackupPhase.Copying or BackupPhase.Finishing };
+    public string FilesText => _latest is null ? "-" : _latest.FilesDone.ToString("N0", _host.Culture);
+    public string FilesOf => HasTotals && _latest!.FilesTotal > 0 ? $"of {_latest.FilesTotal.ToString("N0", _host.Culture)} done" : _latest?.Phase == BackupPhase.Scanning ? "found so far" : "";
+    public double FilesShare => HasTotals && _latest!.FilesTotal > 0 ? (double)_latest.FilesDone / _latest.FilesTotal : 0;
+    public string DataText => HasTotals ? Words.Size(_latest!.BytesDone, _host.Culture) : "-";
+    public string DataOf => HasTotals ? $"of {Words.Size(_latest!.BytesTotal, _host.Culture)} done" : "";
+    public double DataShare => HasTotals && _latest!.BytesTotal > 0 ? (double)_latest.BytesDone / _latest.BytesTotal : 0;
+    public string SpeedText => _pace.Speed(_host.UtcNow) is { } speed ? Words.Size((long)speed, _host.Culture) + "/s" : "-";
+    public string PeakText => _pace.Peak > 0 ? $"Peak {Words.Size((long)_pace.Peak, _host.Culture)}/s" : "";
+    public IReadOnlyList<double> Speeds => [.. _pace.Speeds];
+    /// <summary>For the strip on the other pages.</summary>
+    public string Brief => string.Join("  ·  ", new[] { SpeedText == "-" ? "" : SpeedText, LeftText, HasTotals ? "" : _stopping ? "" : Headline }.Where(part => part.Length > 0));
+
+    private void RaiseLarge()
+    {
+        foreach (var name in new[] { nameof(Fraction), nameof(Headline), nameof(LeftText), nameof(StartedText), nameof(Phases), nameof(FilesText), nameof(FilesOf), nameof(FilesShare),
+            nameof(DataText), nameof(DataOf), nameof(DataShare), nameof(SpeedText), nameof(PeakText), nameof(Speeds), nameof(Brief), nameof(ShowsPhases) }) Raise(name);
+    }
 
     /// <param name="work">Returns what to say when it is done.</param>
     public Task RunAsync(string title, Func<IProgress<BackupProgress>, CancellationToken, string> work, string whenCancelled) =>
@@ -64,7 +96,7 @@ public sealed class BackupJob : ObservableObject
     private void Begin(string title, bool elsewhere)
     {
         _pace = new BackupPace(_host.Culture);
-        (_isElsewhere, _stopping, _phase, _shown) = (elsewhere, false, null, default);
+        (_isElsewhere, _stopping, _phase, _shown, _latest) = (elsewhere, false, null, default, null);
         Title = title;
         Percent = 0;
         IsIndeterminate = true;
@@ -72,6 +104,7 @@ public sealed class BackupJob : ObservableObject
         Detail = "Getting ready";
         IsRunning = true;
         Raise(nameof(PercentText));
+        RaiseLarge();
         CancelCommand.Refresh();
         Changed?.Invoke(null);
     }
@@ -89,7 +122,7 @@ public sealed class BackupJob : ObservableObject
         var now = _host.UtcNow;
         _pace.Add(progress, now);
         if (progress.Phase == _phase && (now - _shown).Duration() < ShowEvery && _shown != default) return;
-        (_phase, _shown) = (progress.Phase, now);
+        (_phase, _shown, _latest) = (progress.Phase, now, progress);
         IsIndeterminate = _pace.IsOpenEnded;
         Percent = _pace.Percent;
         if (!_stopping) CurrentItem = progress.CurrentItem;
@@ -97,7 +130,11 @@ public sealed class BackupJob : ObservableObject
         Describe();
     }
 
-    private void Describe() => Detail = _stopping ? "Stopping..." : _pace.Describe(_host.UtcNow) is { Length: > 0 } words ? words : "Getting ready";
+    private void Describe()
+    {
+        Detail = _stopping ? "Stopping..." : _pace.Describe(_host.UtcNow) is { Length: > 0 } words ? words : "Getting ready";
+        RaiseLarge();
+    }
 
     /// <summary>Called every second: keeps the times moving, and notices a backup that the background app started or ended.</summary>
     public async Task LookAsync()
@@ -136,3 +173,6 @@ public sealed class BackupJob : ObservableObject
         await _running;
     }
 }
+
+/// <summary>One of the four parts of a backup.</summary>
+public sealed record PhaseStep(string Name, bool IsDone, bool IsNow);

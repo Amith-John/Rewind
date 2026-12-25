@@ -18,7 +18,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         StateChanged += (_, _) => FitToState();
         var second = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        second.Tick += async (_, _) => await main.Job.LookAsync();
+        var ticks = 0;
+        second.Tick += async (_, _) =>
+        {
+            await main.Job.LookAsync();
+            if (++ticks % 4 == 0 && main.Current is TimelineViewModel page) await page.LookForDriveAsync();
+        };
         Loaded += (_, _) => second.Start();
         Closed += (_, _) => second.Stop();
     }

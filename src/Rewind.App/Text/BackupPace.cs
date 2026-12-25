@@ -14,6 +14,36 @@ public sealed class BackupPace(CultureInfo culture)
     private readonly Queue<(DateTime Time, long Bytes, int Files, double Work)> _samples = [];
     private BackupProgress? _latest;
     private DateTime? _first;
+    private readonly List<(DateTime Time, long Bytes)> _marks = [];
+    private readonly List<double> _speeds = [];
+    public const int Bars = 24;
+    private static readonly TimeSpan Bar = TimeSpan.FromSeconds(5);
+
+    /// <summary>Bytes a second over the last two minutes, oldest first.</summary>
+    public IReadOnlyList<double> Speeds => _speeds;
+    public double Peak { get; private set; }
+    /// <summary>Bytes a second now, or null until it is known.</summary>
+    public double? Speed(DateTime nowUtc) => IsOpenEnded || _samples.Count < 2 || (nowUtc - _samples.Peek().Time).TotalSeconds is not (>= 2 and var seconds) ? null
+        : Math.Max(0, (_latest!.BytesDone - _samples.Peek().Bytes) / seconds);
+    public string LeftText(DateTime nowUtc)
+    {
+        if (IsOpenEnded || _samples.Count < 2 || nowUtc - _samples.Peek().Time < Steady) return "";
+        var work = (_latest!.BytesDone + _latest.FilesDone * PerFile - _samples.Peek().Work) / (nowUtc - _samples.Peek().Time).TotalSeconds;
+        return work <= 0 ? "" : Left(TimeSpan.FromSeconds(Math.Min(1e7, (_latest.BytesTotal - _latest.BytesDone + (_latest.FilesTotal - _latest.FilesDone) * PerFile) / work)));
+    }
+    public static string Duration(TimeSpan time) => Span(time);
+
+    private void Mark(DateTime now, long bytes)
+    {
+        if (_marks.Count == 0) _marks.Add((now, bytes));
+        var (time, before) = _marks[^1];
+        if (now - time < Bar) return;
+        var speed = Math.Max(0, (bytes - before) / (now - time).TotalSeconds);
+        _marks[^1] = (now, bytes);
+        _speeds.Add(speed);
+        if (_speeds.Count > Bars) _speeds.RemoveAt(0);
+        Peak = Math.Max(Peak, speed);
+    }
 
     public double Percent { get; private set; }
     /// <summary>True while nobody can say how much there is to do.</summary>
@@ -25,6 +55,7 @@ public sealed class BackupPace(CultureInfo culture)
         _first ??= nowUtc;
         _latest = progress;
         if (IsOpenEnded) return;
+        Mark(nowUtc, progress.BytesDone);
         var work = progress.BytesDone + progress.FilesDone * PerFile;
         Percent = Math.Clamp(100 * work / Math.Max(1, progress.BytesTotal + progress.FilesTotal * PerFile), 0, 100);
         if (_samples.Count > 0 && nowUtc - _samples.Last().Time < TimeSpan.FromMilliseconds(500)) return;
@@ -49,9 +80,7 @@ public sealed class BackupPace(CultureInfo culture)
                 var files = (latest.FilesDone - from.Files) / seconds;
                 // Megabytes say nothing while tiny files are copied.
                 parts.Add(bytes < 5 << 20 && files >= 5 ? $"{files.ToString("N0", culture)} files/s" : $"{Words.Size((long)Math.Max(0, bytes), culture)}/s");
-                var work = (latest.BytesDone + latest.FilesDone * PerFile - from.Work) / seconds;
-                if (nowUtc - from.Time >= Steady && work > 0)
-                    parts.Add(Left(TimeSpan.FromSeconds(Math.Min(1e7, (latest.BytesTotal - latest.BytesDone + (latest.FilesTotal - latest.FilesDone) * PerFile) / work))));
+                if (LeftText(nowUtc) is { Length: > 0 } left) parts.Add(left);
             }
         }
         var spent = nowUtc - (latest.StartedUtc ?? _first!.Value);

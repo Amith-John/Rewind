@@ -187,6 +187,26 @@ public sealed class RewindServiceTests : IDisposable
     }
 
     [Fact]
+    public void This_pc_remembers_its_backups_while_the_drive_is_away()
+    {
+        SetUp();
+        _pc.File("a.txt", "12345");
+        var id = BackUp();
+        var known = _service.MeasureBackups()!;
+        Assert.True(known.BackupBytes > 0);
+        Assert.Equal((id, _service.Details(id).FileCount), (known.Backups[0].Id, known.Backups[0].Files!.Value));
+        Assert.True(known.Backups[0].NewBytes >= 5);
+        Assert.NotNull(known.Backups[0].Seconds);
+
+        Directory.Move(_pc.Drive, _pc.Drive + "-away");
+        var away = new RewindService(_options).History()!;
+        Assert.Equal(known.Backups, away.Backups);
+        Assert.Equal((known.BackupBytes, known.Place), (away.BackupBytes, away.Place));
+        Assert.DoesNotContain("a.txt", File.ReadAllText(Path.Combine(_options.StateFolder, "history.json")));
+        Directory.Move(_pc.Drive + "-away", _pc.Drive);
+    }
+
+    [Fact]
     public void Settings_saved_during_a_backup_leave_the_background_app_alone()
     {
         SetUp(24);

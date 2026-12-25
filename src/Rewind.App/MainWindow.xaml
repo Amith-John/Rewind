@@ -4,7 +4,7 @@
         xmlns:vm="clr-namespace:Rewind.App.ViewModels"
         xmlns:theme="clr-namespace:Rewind.App.Theme"
         xmlns:views="clr-namespace:Rewind.App.Views"
-        Title="Rewind" Width="1100" Height="760" MinWidth="960" MinHeight="640"
+        Title="Rewind" Width="1280" Height="820" MinWidth="960" MinHeight="640"
         Icon="Assets/rewind.ico" WindowStartupLocation="CenterScreen"
         FontFamily="{StaticResource Mono}" FontSize="13" Background="#0A0A0B" UseLayoutRounding="True">
     <!-- No Windows title bar: the page reaches the top edge, and its empty top strip moves the window. -->
@@ -21,23 +21,20 @@
     <Grid x:Name="Root" Background="{StaticResource Ground}" TextElement.Foreground="{StaticResource Ink}">
         <theme:TimeRings x:Name="Sky"/>
         <DockPanel>
-            <!-- The running backup, on every page -->
-            <Border DockPanel.Dock="Bottom" Background="{StaticResource Panel}" BorderBrush="{StaticResource Hairline}" BorderThickness="0,1,0,0" Padding="24,12"
-                    DataContext="{Binding Job}" Visibility="{Binding IsRunning, Converter={StaticResource Show}}">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}" MinWidth="96" Margin="24,0,0,0" VerticalAlignment="Center"/>
-                    <StackPanel>
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Right" Text="{Binding PercentText, Mode=OneWay}" Style="{StaticResource Subheading}" Margin="16,0,0,0"/>
-                            <TextBlock DockPanel.Dock="Left" Text="{Binding Title}" Style="{StaticResource Subheading}" Margin="0,0,16,0"/>
-                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Quiet}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <ProgressBar Value="{Binding Percent, Mode=OneWay}" IsIndeterminate="{Binding IsIndeterminate}" Margin="0,8" AutomationProperties.Name="Backup progress"/>
-                        <TextBlock Text="{Binding CurrentItem}" Style="{StaticResource Quiet}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                   Visibility="{Binding CurrentItem, Converter={StaticResource Show}}"/>
-                        <TextBlock Text="{Binding Note, Mode=OneWay}" Style="{StaticResource Quiet}" Margin="0,2,0,0"/>
-                    </StackPanel>
-                </DockPanel>
+            <!-- The running backup, on every page but the home page, which shows more -->
+            <Border DockPanel.Dock="Bottom" Background="{StaticResource Panel}" BorderBrush="{StaticResource Hairline}" BorderThickness="0,1,0,0"
+                    Visibility="{Binding ShowsStrip, Converter={StaticResource Show}}">
+                <StackPanel>
+                    <theme:ShareBar Height="6" Count="100" First="{Binding Job.Fraction, Mode=OneWay}" AutomationProperties.Name="Backup progress"/>
+                    <DockPanel Margin="24,8" Height="32">
+                        <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding Job.CancelCommand}" Width="104" Margin="12,0,0,0"/>
+                        <Button DockPanel.Dock="Right" Content="Details" Command="{Binding HomeCommand}" Width="100" Margin="16,0,0,0"/>
+                        <TextBlock DockPanel.Dock="Right" Text="Changes apply to the next backup." Style="{StaticResource Quiet}" VerticalAlignment="Center"/>
+                        <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0">
+                            <Run Text="{Binding Job.Title, Mode=OneWay, Converter={StaticResource Caps}}" FontWeight="Bold"/> <Run Text="{Binding Job.PercentText, Mode=OneWay}" FontWeight="Bold"/><Run Text="   "/><Run Text="{Binding Job.Brief, Mode=OneWay}" Foreground="{StaticResource QuietInk}"/>
+                        </TextBlock>
+                    </DockPanel>
+                </StackPanel>
             </Border>
             <ContentControl Content="{Binding Current}" Focusable="False"/>
         </DockPanel>

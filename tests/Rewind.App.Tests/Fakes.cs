@@ -78,6 +78,8 @@ internal sealed class FakeService : IRewindService
         Interlocked.Increment(ref Backups);
         Backup(progress, cancel);
     }
+    public HistoryInfo? Remembered;
+    public HistoryInfo? History() => Remembered;
     public BackupProgress? Elsewhere;
     public bool StoppedElsewhere;
     public BackupProgress? BackupElsewhere() => Elsewhere;

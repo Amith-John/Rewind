@@ -150,7 +150,8 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
         cancel.ThrowIfCancellationRequested();
         var id = NewId();
         var snapshot = new Snapshot(id, Repository.TimeOf(id), PcName, Path.GetFileName(tokens.UserProfile),
-            tokens.UserProfile, files, request.Apps, registry, [.. _skipped]);
+            tokens.UserProfile, files, request.Apps, registry, [.. _skipped],
+            new BackupStats(done, Math.Max(0, (clock.GetUtcNow().UtcDateTime - _started).TotalSeconds)));
         WithRoom(() =>
         {
             Patience.Run(() => { repo.Objects.Flush(); return true; }, cancel);

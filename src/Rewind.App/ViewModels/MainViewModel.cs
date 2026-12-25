@@ -14,7 +14,12 @@ public sealed class MainViewModel : ObservableObject
     {
         Host = host;
         Job = new BackupJob(host);
-        Job.Changed += outcome => Reacting = Current?.JobChangedAsync(outcome) ?? Task.CompletedTask;
+        HomeCommand = new AsyncCommand(ShowHomeAsync);
+        Job.Changed += outcome =>
+        {
+            Raise(nameof(ShowsStrip));
+            Reacting = Current?.JobChangedAsync(outcome) ?? Task.CompletedTask;
+        };
     }
 
     public Host Host { get; }
@@ -34,7 +39,18 @@ public sealed class MainViewModel : ObservableObject
         if (Current is { } page) await page.StopAsync();
     }
 
-    public PageViewModel? Current { get => _current; private set => Set(ref _current, value); }
+    public PageViewModel? Current
+    {
+        get => _current;
+        private set
+        {
+            if (Set(ref _current, value)) Raise(nameof(ShowsStrip));
+        }
+    }
+
+    /// <summary>The home page has the large view instead.</summary>
+    public bool ShowsStrip => Job.IsRunning && Current is not TimelineViewModel;
+    public AsyncCommand HomeCommand { get; }
 
     /// <summary>True after opening backups only to restore from them, on a PC that isn't set up.</summary>
     public bool RestoreOnly { get; set; }
