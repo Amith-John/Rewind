@@ -93,6 +93,8 @@ internal sealed class FakeService : IRewindService
         AskedForBackup++;
         return true;
     }
+    public Func<CancellationToken, HistoryInfo?> Measure = _ => null;
+    public HistoryInfo? MeasureBackups(CancellationToken cancel = default) => Measure(cancel);
     public HistoryInfo? Remembered;
     public HistoryInfo? History() => Remembered;
     public BackupProgress? Elsewhere;

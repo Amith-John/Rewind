@@ -62,6 +62,25 @@ public sealed class BackupProgressTests
         Assert.True(disposed.Wait(5000));
     }
 
+    [Fact]
+    public void A_snapshot_that_windows_never_finishes_does_not_hold_up_the_backup()
+    {
+        using var pc = new BackupFixture();
+        pc.File("a.txt", "one");
+        using var go = new ManualResetEventSlim();
+        using var disposed = new ManualResetEventSlim();
+        var watch = Stopwatch.StartNew();
+        var heard = new Heard();
+        var engine = new BackupEngine(pc.Repo, new Rewind.Core.Scan.FileScanner(Rewind.Core.Scan.ExclusionRules.Default(), pc.Tokens, [pc.Repo.Folder]), pc.Tokens,
+            _ => { go.Wait(20_000); return new Noted(disposed); }, pc.Clock) { SnapshotLimit = TimeSpan.FromMilliseconds(200) };
+        var snapshot = engine.Run(new BackupRequest([pc.Profile], [], null), heard, default);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10));
+        Assert.Equal("one", pc.TextOf(snapshot.Files.Single(file => file.Path.EndsWith("a.txt"))));
+        Assert.Contains("Making a snapshot of your files", heard.All.Select(p => p.Step));
+        go.Set();
+        Assert.True(disposed.Wait(5000));
+    }
+
     private sealed class Noted(ManualResetEventSlim disposed) : IShadowCopy
     {
         public string Map(string path) => path;

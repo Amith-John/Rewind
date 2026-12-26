@@ -10,13 +10,22 @@ public static class AppFiles
     public static IReadOnlyList<string> Beside { get; } =
         ["D3DCompiler_47_cor3.dll", "PenImc_cor3.dll", "PresentationNative_cor3.dll", "vcruntime140_cor3.dll", "wpfgfx_cor3.dll"];
 
+    /// <summary>A program that brings .NET along is far larger than this. A developer's build is small and finds these files elsewhere.</summary>
+    private const long Whole = 50_000_000;
+
+    /// <summary>Files that should be beside the program but aren't. Without them a copy wouldn't start.</summary>
+    public static IReadOnlyList<string> Missing(string exe) => new FileInfo(exe) is not { Exists: true, Length: >= Whole } ? []
+        : [.. Beside.Where(name => !File.Exists(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(exe))!, name)))];
+
     /// <summary>Copies the program into a folder. Either all files are replaced or none.</summary>
     /// <param name="isTrusted">Whether an existing file can be kept. Null keeps any that looks the same.</param>
-    /// <returns>False when the older copy had to stay because it can't be replaced right now.</returns>
+    /// <returns>False when nothing was copied: the older files are in use, or the new ones aren't complete.</returns>
     public static bool CopyTo(string exe, string folder, Func<string, bool>? isTrusted = null)
     {
         var from = Path.GetDirectoryName(Path.GetFullPath(exe))!;
         if (string.Equals(from, Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), StringComparison.OrdinalIgnoreCase)) return true;
+        // Half a set would replace a copy that works by one that doesn't.
+        if (Missing(exe).Count > 0) return false;
         Directory.CreateDirectory(folder);
         ClearOld(folder);
         // The program itself comes last, so its new version never stands beside older parts for longer than it takes to rename one file.

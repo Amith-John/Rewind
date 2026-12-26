@@ -53,12 +53,16 @@ public sealed class BackupJob : ObservableObject
         BackupPhase.Finishing => "Finishing",
         _ => "Getting ready",
     };
-    public string LeftText => _stopping ? "Stopping..." : _pace.LeftText(_host.UtcNow);
+    private static readonly TimeSpan Quiet = TimeSpan.FromMinutes(2);
+    private DateTime _movedAt;
+    public string LeftText => _stopping ? "Stopping..."
+        : IsRunning && _host.UtcNow - _movedAt is var still && still >= Quiet ? $"Nothing has moved for {BackupPace.Duration(still)}. The drive may be slow or stuck."
+        : _pace.Step ?? _pace.LeftText(_host.UtcNow);
     public string StartedText => _latest?.StartedUtc is { } started ? $"Started {_host.Local(started).ToString("t", _host.Culture)}" : "";
     public IReadOnlyList<PhaseStep> Phases => [.. new[] { "Getting ready", "Looking for files", "Copying", "Finishing" }
         .Select((name, at) => new PhaseStep($"{at + 1:00} {name}" + (at < (int)(_phase ?? 0) ? " · Done" : ""), at < (int)(_phase ?? 0), at == (int)(_phase ?? 0)))];
     private bool HasTotals => _latest is { Phase: BackupPhase.Copying or BackupPhase.Finishing };
-    public string FilesText => _latest is null ? "-" : _latest.FilesDone.ToString("N0", _host.Culture);
+    public string FilesText => _latest is null or { Phase: BackupPhase.Preparing } ? "-" : _latest.FilesDone.ToString("N0", _host.Culture);
     public string FilesOf => HasTotals && _latest!.FilesTotal > 0 ? $"of {_latest.FilesTotal.ToString("N0", _host.Culture)} done" : _latest?.Phase == BackupPhase.Scanning ? "found so far" : "";
     public double FilesShare => HasTotals && _latest!.FilesTotal > 0 ? (double)_latest.FilesDone / _latest.FilesTotal : 0;
     public string DataText => HasTotals ? Words.Size(_latest!.BytesDone, _host.Culture) : "-";
@@ -97,6 +101,7 @@ public sealed class BackupJob : ObservableObject
     {
         _pace = new BackupPace(_host.Culture);
         (_isElsewhere, _stopping, _phase, _shown, _latest) = (elsewhere, false, null, default, null);
+        (_newest, _movedAt) = (null, _host.UtcNow);
         Title = title;
         Percent = 0;
         IsIndeterminate = true;
@@ -116,12 +121,15 @@ public sealed class BackupJob : ObservableObject
         Changed?.Invoke(outcome);
     }
 
+    private BackupProgress? _newest;
+
     private void Show(BackupProgress progress)
     {
         if (!IsRunning) return;
         var now = _host.UtcNow;
         _pace.Add(progress, now);
-        if (progress.Phase == _phase && (now - _shown).Duration() < ShowEvery && _shown != default) return;
+        if (progress != _newest) (_newest, _movedAt) = (progress, now);
+        if (progress.Phase == _phase && progress.Step == _latest?.Step && (now - _shown).Duration() < ShowEvery && _shown != default) return;
         (_phase, _shown, _latest) = (progress.Phase, now, progress);
         IsIndeterminate = _pace.IsOpenEnded;
         Percent = _pace.Percent;

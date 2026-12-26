@@ -111,7 +111,7 @@ public interface IRewindService
     /// <summary>What is known about the backups, also while the drive is away. Null when there is nothing to tell.</summary>
     HistoryInfo? History() => null;
     /// <summary>Works out how much room the backups take, unless that is known already. Slow. Null when it can't be done now.</summary>
-    HistoryInfo? MeasureBackups() => null;
+    HistoryInfo? MeasureBackups(CancellationToken cancel = default) => null;
 
     IReadOnlyList<SnapshotInfo> Timeline();
     SnapshotDetails Details(string snapshotId);

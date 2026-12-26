@@ -25,6 +25,8 @@ public sealed class BackupPace(CultureInfo culture)
     /// <summary>Bytes a second now, or null until it is known.</summary>
     public double? Speed(DateTime nowUtc) => IsOpenEnded || _samples.Count < 2 || (nowUtc - _samples.Peek().Time).TotalSeconds is not (>= 2 and var seconds) ? null
         : Math.Max(0, (_latest!.BytesDone - _samples.Peek().Bytes) / seconds);
+    /// <summary>What is done while getting ready, with a count if there is one.</summary>
+    public string? Step => _latest is { Phase: BackupPhase.Preparing, Step: { } step } ? step + (_latest.FilesDone > 0 ? $": {_latest.FilesDone.ToString("N0", culture)}" : "") : null;
     public string LeftText(DateTime nowUtc)
     {
         if (IsOpenEnded || _samples.Count < 2 || nowUtc - _samples.Peek().Time < Steady) return "";
@@ -68,7 +70,7 @@ public sealed class BackupPace(CultureInfo culture)
     {
         if (_latest is not { } latest) return "";
         var parts = new List<string>();
-        if (latest.Phase == BackupPhase.Preparing) parts.Add("Getting ready");
+        if (latest.Phase == BackupPhase.Preparing) parts.Add(Step ?? "Getting ready");
         else if (latest.Phase == BackupPhase.Scanning) parts.Add($"Looking for files, {Words.Count(latest.FilesDone, "found", "found", culture)}");
         else if (latest.Phase == BackupPhase.Finishing) parts.Add("Finishing");
         else

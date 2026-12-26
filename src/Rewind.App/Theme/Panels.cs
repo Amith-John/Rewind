@@ -64,7 +64,25 @@ public sealed class ShareBar : Drawing
 public sealed class TallBar : Drawing
 {
     public static readonly DependencyProperty PercentProperty = Register(nameof(Percent), typeof(TallBar), 0.0);
-    private const int Count = 100;
+    public static readonly DependencyProperty IsOpenEndedProperty = DependencyProperty.Register(nameof(IsOpenEnded), typeof(bool), typeof(TallBar),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender, (bar, _) => ((TallBar)bar).Animate()));
+    public static readonly DependencyProperty AlongProperty = Register(nameof(Along), typeof(TallBar), 0.3);
+    private const int Count = 100, Run = 14;
+
+    public TallBar() => IsVisibleChanged += (_, _) => Animate();
+
+    /// <summary>True while nobody can say how long it takes. A short run of blocks then travels along.</summary>
+    public bool IsOpenEnded { get => (bool)GetValue(IsOpenEndedProperty); set => SetValue(IsOpenEndedProperty, value); }
+    public double Along { get => (double)GetValue(AlongProperty); set => SetValue(AlongProperty, value); }
+
+    private void Animate()
+    {
+        var moves = IsOpenEnded && IsVisible && SystemParameters.ClientAreaAnimation;
+        var along = moves ? new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromSeconds(2.4)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever } : null;
+        if (along is not null) System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(along, 24);
+        BeginAnimation(AlongProperty, along);
+    }
+
     private static readonly Brush White = Colour("#F4F4F5"), Violet = Colour("#B59BFF"), Dark = Colour("#27272A");
 
     public double Percent { get => (double)GetValue(PercentProperty); set => SetValue(PercentProperty, value); }
@@ -78,7 +96,8 @@ public sealed class TallBar : Drawing
             var left = Math.Round(i * step);
             var width = Math.Max(1, Math.Round((i + 1) * step) - left - 2);
             drawing.DrawRectangle(Dark, null, new Rect(left, 0, width, height));
-            var part = Math.Round(width * Math.Clamp(Percent - i, 0, 1));
+            var head = (int)(Along * (Count + Run));
+            var part = IsOpenEnded ? i <= head && i > head - Run ? width : 0 : Math.Round(width * Math.Clamp(Percent - i, 0, 1));
             if (part <= 0) continue;
             drawing.DrawRectangle(White, null, new Rect(left, 0, part, height));
             drawing.DrawRectangle(Violet, null, new Rect(left, height - foot, part, foot));

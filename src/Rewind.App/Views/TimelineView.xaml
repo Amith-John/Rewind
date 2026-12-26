@@ -116,7 +116,7 @@
                         <TextBlock Text="{Binding StartedText, Mode=OneWay}" Style="{StaticResource Quiet}" Margin="0,6,0,0"/>
                     </StackPanel>
                 </DockPanel>
-                <theme:TallBar Height="28" Margin="0,12,0,12" Percent="{Binding Percent}" AutomationProperties.Name="Backup progress" AutomationProperties.HelpText="{Binding PercentText, Mode=OneWay}"/>
+                <theme:TallBar Height="28" Margin="0,12,0,12" Percent="{Binding Percent}" IsOpenEnded="{Binding IsIndeterminate}" AutomationProperties.Name="Backup progress" AutomationProperties.HelpText="{Binding PercentText, Mode=OneWay}"/>
                 <ItemsControl ItemsSource="{Binding Phases, Mode=OneWay}" Focusable="False" Visibility="{Binding ShowsPhases, Converter={StaticResource Show}}" Margin="0,0,-12,8">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>

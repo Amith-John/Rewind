@@ -65,6 +65,50 @@ public sealed class BackupJobTests
     }
 
     [Fact]
+    public async Task Getting_ready_names_its_step_and_a_standstill_is_said()
+    {
+        var service = Make.SetUpService();
+        var clock = new MovingClock(Start);
+        var main = new MainViewModel(Make.Window(service).Host with { Clock = clock });
+        await main.StartAsync();
+        service.Elsewhere = new BackupProgress(0, 0, "") { Phase = BackupPhase.Preparing, Step = "Reading the list of saved pieces", FilesDone = 125_000 };
+        await main.Job.LookAsync();
+        Assert.True(main.Job.IsIndeterminate);
+        Assert.Equal(("Reading the list of saved pieces: 125,000", "-"), (main.Job.LeftText, main.Job.FilesText));
+        clock.Now = Start.AddMinutes(3);
+        await main.Job.LookAsync();
+        Assert.StartsWith("Nothing has moved for 3 min", main.Job.LeftText);
+        service.Elsewhere = service.Elsewhere with { FilesDone = 130_000 };
+        await main.Job.LookAsync();
+        Assert.Equal("Reading the list of saved pieces: 130,000", main.Job.LeftText);
+    }
+
+    private sealed class MovingClock(DateTime now) : TimeProvider
+    {
+        public DateTime Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => new(Now, TimeSpan.Zero);
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
+
+    [Fact]
+    public async Task Measuring_the_backups_makes_way_for_a_backup()
+    {
+        var service = Make.SetUpService();
+        service.Remembered = new(Guid.Empty, "Disk", @"E:\", 1, 2, Start, null, null, []);
+        using var stopped = new ManualResetEventSlim();
+        service.Measure = cancel =>
+        {
+            if (cancel.WaitHandle.WaitOne(5000)) stopped.Set();
+            return null;
+        };
+        var main = Make.Window(service);
+        await main.StartAsync();
+        service.Elsewhere = new BackupProgress(0, 0, "") { Phase = BackupPhase.Preparing };
+        await main.Job.LookAsync();
+        Assert.True(stopped.Wait(3000));
+    }
+
+    [Fact]
     public void Small_files_move_the_bar_and_give_a_time_left()
     {
         var pace = new BackupPace(CultureInfo.GetCultureInfo("en-GB"));

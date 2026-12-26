@@ -118,6 +118,12 @@ public sealed class DemoService : IRewindService
     private void Pretend(IProgress<BackupProgress> progress, CancellationToken cancel)
     {
         var started = DateTime.UtcNow;
+        foreach (var (step, count) in new[] { ("Listing your apps", 0), ("Reading the list of saved pieces", 125_000) })
+        {
+            progress.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Preparing, Step = step, FilesDone = count, StartedUtc = started });
+            cancel.WaitHandle.WaitOne(_step * 6);
+            cancel.ThrowIfCancellationRequested();
+        }
         progress.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Scanning, FilesDone = 8_214, StartedUtc = started });
         cancel.WaitHandle.WaitOne(_step * 10);
         cancel.ThrowIfCancellationRequested();

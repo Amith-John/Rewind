@@ -20,6 +20,8 @@ public record BackupProgress(long BytesDone, long BytesTotal, string CurrentItem
     /// <summary>Zero until it is known.</summary>
     public int FilesTotal { get; init; }
     public DateTime? StartedUtc { get; init; }
+    /// <summary>While getting ready: what is being done, in words for the person.</summary>
+    public string? Step { get; init; }
 }
 
 public sealed class DestinationLostException(string message, Exception inner) : Exception(message, inner);
@@ -46,6 +48,8 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
 
     /// <summary>Kept in the backup's name, so several PCs can share a drive.</summary>
     public string PcName { get; init; } = Environment.MachineName;
+    /// <summary>Windows usually needs a few seconds. After this the files are read as they are, which only fails for those in use.</summary>
+    public TimeSpan SnapshotLimit { get; init; } = TimeSpan.FromMinutes(3);
     /// <summary>When getting ready began, if that was earlier.</summary>
     public DateTime? StartedUtc { get; init; }
 
@@ -65,13 +69,23 @@ public sealed class BackupEngine(Repository repo, FileScanner scanner, PathToken
         _started = StartedUtc ?? clock.GetUtcNow().UtcDateTime;
         _cleaner.Protect = OnDrive(NewestGood);
         if (request.Notes is not null) _skipped.AddRange(request.Notes);
-        progress?.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Preparing });
+        void Prepare(string step, int count = 0) => progress?.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Preparing, Step = step, FilesDone = count });
+        Prepare("Reading your last backup");
         var previous = LoadPrevious(cancel);
         if (OnDrive(() => repo.WasInterrupted)) OnDrive(() => DoubtLeftovers(cancel));
         OnDrive(repo.BeginWriting);
-        var stored = OnDrive(() => Until(repo.Objects.List(), cancel).ToHashSet());
+        const string listing = "Reading the list of saved pieces";
+        Prepare(listing);
+        var stored = OnDrive(() =>
+        {
+            var found = new HashSet<string>();
+            foreach (var piece in Until(repo.Objects.List(), cancel))
+                if (found.Add(piece) && found.Count % 5000 == 0) Prepare(listing, found.Count);
+            return found;
+        });
 
-        using var shadow = Patience.Run(() => openShadow(request.Roots), cancel, late => late.Dispose());
+        Prepare("Making a snapshot of your files");
+        using var shadow = Patience.Run(() => openShadow(request.Roots), cancel, late => late.Dispose(), SnapshotLimit, () => new LiveFiles());
         var present = request.Roots.Where(root => Directory.Exists(shadow.Map(root))).ToList();
         var items = new List<ScannedItem>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

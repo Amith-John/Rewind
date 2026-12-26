@@ -103,16 +103,21 @@ public sealed class TimelineViewModel : PageViewModel
 
     private async Task MeasureAsync()
     {
+        _measuring?.Cancel();
         if (IsDisconnected || Job.IsRunning || _history is null) return;
+        using var stop = _measuring = new CancellationTokenSource();
         // It can take a while on a large backup, and nothing waits for it.
         try
         {
-            if (await Task.Run(Host.Service.MeasureBackups) is not { } known) return;
+            if (await Task.Run(() => Host.Service.MeasureBackups(stop.Token)) is not { } known) return;
             _history = known;
             ShowOverview();
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        finally { if (_measuring == stop) _measuring = null; }
     }
+
+    private CancellationTokenSource? _measuring;
 
     /// <summary>Called every few seconds: notices when the drive is plugged in.</summary>
     public async Task LookForDriveAsync()
@@ -195,6 +200,8 @@ public sealed class TimelineViewModel : PageViewModel
 
     public override async Task JobChangedAsync(string? outcome)
     {
+        // It would fight with the backup over the same hard disk.
+        if (Main.Job.IsRunning) _measuring?.Cancel();
         if (Main.Job.IsRunning) Message = null;
         else await LoadAsync();
         ShowOverview();

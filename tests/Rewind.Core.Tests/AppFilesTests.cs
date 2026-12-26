@@ -89,6 +89,19 @@ public sealed class AppFilesTests : IDisposable
     }
 
     [Fact]
+    public void A_program_without_all_its_files_never_replaces_a_whole_one()
+    {
+        Release("one ");
+        using (var large = new FileStream(Path.Combine(_from, AppFiles.Exe), FileMode.Create)) large.SetLength(60_000_000);
+        var exe = Path.Combine(_from, AppFiles.Exe);
+        Assert.Empty(AppFiles.Missing(exe));
+        File.Delete(Path.Combine(_from, AppFiles.Beside[2]));
+        Assert.Equal([AppFiles.Beside[2]], AppFiles.Missing(exe));
+        Assert.False(AppFiles.CopyTo(exe, _to));
+        AssertHas("one ");
+    }
+
+    [Fact]
     public void Trust_depends_on_who_may_change_a_file()
     {
         Assert.True(ProtectedFolder.IsTrustedFile(Path.Combine(Environment.SystemDirectory, "notepad.exe")));

@@ -134,7 +134,7 @@ internal sealed class WindowService(RewindService inner, Func<string, Process> s
     public BackupProgress? BackupElsewhere() => inner.BackupElsewhere();
     public void StopBackupElsewhere() => inner.StopBackupElsewhere();
     public HistoryInfo? History() => inner.History();
-    public HistoryInfo? MeasureBackups() => inner.MeasureBackups();
+    public HistoryInfo? MeasureBackups(CancellationToken cancel = default) => inner.MeasureBackups(cancel);
     public IReadOnlyList<SnapshotInfo> Timeline() => inner.Timeline();
     public SnapshotDetails Details(string snapshotId) => inner.Details(snapshotId);
     public IReadOnlyList<AppShare>? AppSizes(string snapshotId) => inner.AppSizes(snapshotId);

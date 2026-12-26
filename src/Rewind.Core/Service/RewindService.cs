@@ -363,12 +363,16 @@ public sealed class RewindService(RewindOptions options) : IRewindService
 
     private void BackUp(Repository repo, IProgress<BackupProgress> progress, DateTime started, CancellationToken cancel)
     {
-        progress.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Preparing });
+        void Prepare(string step) => progress.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Preparing, Step = step });
+        Prepare("Listing your apps");
         var (apps, notes, registry) = Patience.Run(() =>
         {
             var (found, problems) = FindApps(repo);
             var said = problems.ToList();
-            return (WithCopies(found, repo, said), said, options.CaptureRegistry());
+            Prepare("Measuring the apps to copy whole");
+            var copies = WithCopies(found, repo, said);
+            Prepare("Reading Windows and app settings");
+            return (copies, said, options.CaptureRegistry());
         }, cancel);
         var roots = Roots(ExtraFolders, apps);
         var scanner = new FileScanner(ExclusionRules.Default(), options.Tokens, [repo.Folder]);
@@ -377,7 +381,7 @@ public sealed class RewindService(RewindOptions options) : IRewindService
         AppFiles.CopyTo(options.ExePath, repo.Folder);
         Remember(repo, NoteOn(snapshot));
         // The window can't keep the answer, so it is worked out here.
-        if (!cancel.IsCancellationRequested) MeasureBackups();
+        if (!cancel.IsCancellationRequested) MeasureBackups(cancel);
     }
 
     public BackgroundState Background() => options.Background.State();
@@ -449,14 +453,16 @@ public sealed class RewindService(RewindOptions options) : IRewindService
         return config is null ? null : HistoryInfo.Load(options.StateFolder, config.RepositoryId);
     }
 
-    public HistoryInfo? MeasureBackups()
+    public HistoryInfo? MeasureBackups(CancellationToken cancel = default)
     {
         if (History() is not { } info || _opened is not { } repo || repo.Id != info.RepositoryId) return null;
         var newest = info.Backups.FirstOrDefault()?.Id;
         if (info.BackupBytes is not null && info.MeasuredFor == newest) return info;
         try
         {
-            var bytes = new DirectoryInfo(repo.Folder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length);
+            var bytes = new DirectoryInfo(repo.Folder).EnumerateFiles("*", SearchOption.AllDirectories)
+                .TakeWhile(_ => !cancel.IsCancellationRequested).Sum(file => file.Length);
+            if (cancel.IsCancellationRequested) return null;
             info = info with { BackupBytes = bytes, MeasuredFor = newest };
             Keep(info);
             return info;
@@ -843,6 +849,8 @@ public sealed class RewindService(RewindOptions options) : IRewindService
         }
         Directory.CreateDirectory(folder);
         Check(ProtectedFolder.IsTrusted(folder));
+        if (AppFiles.Missing(options.ExePath) is { Count: > 0 } missing)
+            throw new InvalidOperationException($"Some of Rewind's own files are missing beside it, such as {missing[0]}. Use the whole Rewind folder, not just Rewind.exe.");
         AppFiles.CopyTo(options.ExePath, folder, options.ProtectState ? ProtectedFolder.IsTrustedFile : null);
         Check(AppFiles.Beside.Append(AppFiles.Exe).Select(name => Path.Combine(folder, name)).Where(File.Exists).All(ProtectedFolder.IsTrustedFile));
         return Path.Combine(folder, AppFiles.Exe);
