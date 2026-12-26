@@ -2,7 +2,7 @@
 
 A Time Machine-style backup app for Windows. It keeps dated copies of your apps, settings and files on an external drive, and brings them back after a fresh Windows install.
 
-![Rewind showing a stack of dated backups, with a ruler of dates down the right side](docs/images/timeline.png)
+![Rewind's home page: drive space, the last backup, twelve weeks of activity, and the apps in the chosen backup](docs/images/timeline.png)
 
 The picture shows made-up demo data.
 
@@ -16,6 +16,7 @@ The picture shows made-up demo data.
 - **Restores** a single file, one app or everything. Apps are reinstalled with winget, then their settings are put back.
 - **Copies whole apps** that can't be reinstalled automatically, with the system settings they need. Rewind picks suitable ones by itself, including apps you install later, and you can leave any out. A copy may not work for every app, so keep its installer.
 - **Can undo** a restore. Whatever it replaces is saved first.
+- **Opens without the Windows administrator prompt.** Windows asks when you restore, undo, save settings or save a `.rewind` file, and for a backup only when Rewind isn't running near the clock. Those buttons have a small shield. With encrypted backups it also asks when Rewind opens.
 
 ## What it doesn't do
 
@@ -24,6 +25,7 @@ The picture shows made-up demo data.
 - Encryption hides contents and file names. The dates of a backup folder, the PC's name, and the number and sizes of files can still be seen.
 - `.rewind` files are left out of backups, because they already hold copies of the same files.
 - Logins that Windows ties to the old installation don't come back, and neither do passwords saved only in Chrome. You will need to sign in to many apps again.
+- **Older versions of Rewind can't open backups made by this one** (storage format 3). This version still opens older backups.
 - Some apps can't be reinstalled automatically. Rewind lists them for you.
 
 ## Status
@@ -38,4 +40,4 @@ Needs Windows 11 and the .NET 10 SDK.
 dotnet publish src/Rewind.App -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
 ```
 
-Run `publish\Rewind.exe`. Keep the DLLs beside it: they are never unpacked to a temporary folder, because Rewind's backups run as administrator. To try the window with made-up data, add `--demo`. Run the tests with `bash scripts/test.sh`.
+Run `publish\Rewind.exe`. It and the five DLLs beside it belong together, so always move all six files. They are never unpacked to a temporary folder, because Rewind's backups run as administrator. To try the window with made-up data, add `--demo`. Run the tests with `bash scripts/test.sh`.
