@@ -14,8 +14,18 @@ public partial class MainWindow : Window
     {
         _main = main;
         DataContext = main;
+        TitleMenu.Attach(this);
         InitializeComponent();
         StateChanged += (_, _) => FitToState();
+        var second = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        var ticks = 0;
+        second.Tick += async (_, _) =>
+        {
+            await main.Job.LookAsync();
+            if (++ticks % 4 == 0 && main.Current is TimelineViewModel page) await page.LookForDriveAsync();
+        };
+        Loaded += (_, _) => second.Start();
+        Closed += (_, _) => second.Stop();
     }
 
     private void OnMinimise(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -40,11 +50,11 @@ public partial class MainWindow : Window
     protected override async void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
-        if (_closing || _main.Current is not { CloseQuestion: { } question } page) return;
+        if (_closing || _main.CloseQuestion is not { } question) return;
         e.Cancel = true;
         if (!new ConfirmWindow("Close Rewind?", question, "Close") { Owner = this }.ShowDialog()!.Value) return;
         _closing = true;
-        await page.StopAsync();
+        await _main.StopAsync();
         Close();
     }
 }

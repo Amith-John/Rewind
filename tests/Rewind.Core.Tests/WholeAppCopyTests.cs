@@ -76,7 +76,7 @@ public sealed class WholeAppCopyTests : IDisposable
         Tokens = tokens ?? _pc.Tokens, StateFolder = Path.Combine(_pc.Temp.Path, "state"), UndoRoot = Path.Combine(_pc.Temp.Path, "undo"),
         InstallFolder = Path.Combine(_pc.Temp.Path, "installed"), ExePath = _pc.Temp.File("Rewind.exe", "app"), WindowsDrive = @"Q:\",
         Runner = _winget, WingetPath = "winget", Clock = _pc.Clock, ReadUninstall = () => listed ?? [], CaptureRegistry = () => null,
-        OpenShadow = _ => new LiveFiles(), DriveRoots = () => [_pc.Drive], KnownFolders = () => [], ProtectState = false, Background = new Rewind.Core.Service.BackgroundSignal("Rewind.Tests." + Guid.NewGuid().ToString("N")),
+        OpenShadow = _ => new LiveFiles(), DriveRoots = () => [_pc.Drive], KnownFolders = () => [], ProtectState = false, Background = new Rewind.Core.Service.BackgroundSignal("Rewind.Tests." + Guid.NewGuid().ToString("N")), News = new Rewind.Core.Service.BackupNews("Rewind.Tests." + Guid.NewGuid().ToString("N")),
         ProgramFolders = [_programs], Machine = _machine, ServicePrograms = () => services ?? [],
         ReadStartMenu = () => Directory.Exists(_ansys)
             ? [new(@"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Ansys 2026 R1\Workbench.lnk", _ansys + @"\v261\bin\RunWB2.exe")] : [],

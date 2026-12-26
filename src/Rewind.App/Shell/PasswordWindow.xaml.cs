@@ -10,6 +10,7 @@ internal partial class PasswordWindow : Window
 
     public PasswordWindow(string title, string message, bool isNew, bool optional)
     {
+        TitleMenu.Attach(this);
         InitializeComponent();
         _isNew = isNew;
         Title = title;

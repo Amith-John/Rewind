@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using Rewind.App.Text;
+using Rewind.App.ViewModels;
 using Rewind.Core.Backup;
 using Rewind.Core.Service;
 using Rewind.Core.Storage;
@@ -17,7 +20,7 @@ internal sealed class Background : IDisposable
     private readonly RewindOptions _options;
     private readonly RewindService _service;
     private readonly Forms.NotifyIcon _icon;
-    private readonly Forms.ToolStripItem _backUp, _stopBackup;
+    private readonly TrayMenu _menu;
     private readonly CancellationTokenSource _close = new();
     private CancellationTokenSource? _backup;
     private TaskCompletionSource _wake = new();
@@ -29,7 +32,7 @@ internal sealed class Background : IDisposable
         if (QuitMark.IsSet(options)) return;
         var window = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         Background? background = null;
-        using var claim = options.Background.Claim(() => window.BeginInvoke(() => background?.Close()));
+        using var claim = options.Background.Claim(() => window.BeginInvoke(() => background?.Close()), () => window.BeginInvoke(() => background?.AskFromWindow()));
         if (claim is null) return;
         using (background = new Background(options)) await background.LoopAsync();
     }
@@ -39,26 +42,30 @@ internal sealed class Background : IDisposable
         _options = options;
         _service = new RewindService(options);
         using var picture = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/rewind.ico")).Stream;
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Open Rewind", null, (_, _) => OpenWindow());
-        _backUp = menu.Items.Add("Back up now", null, (_, _) => Ask());
-        _stopBackup = menu.Items.Add("Stop this backup", null, (_, _) => _backup?.Cancel());
-        _stopBackup.Visible = false;
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Quit until next sign-in", null, (_, _) =>
+        _menu = new TrayMenu(OpenWindow, Ask, () => _backup?.Cancel(), () =>
         {
             QuitMark.Set(_options);
             _backup?.Cancel();
             Close();
         });
-        _icon = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(picture, Forms.SystemInformation.SmallIconSize), Text = "Rewind", ContextMenuStrip = menu, Visible = true };
-        _icon.MouseClick += (_, click) => { if (click.Button == Forms.MouseButtons.Left) OpenWindow(); };
+        _icon = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(picture, Forms.SystemInformation.SmallIconSize), Text = "Rewind", Visible = true };
+        _icon.MouseClick += (_, click) =>
+        {
+            if (click.Button == Forms.MouseButtons.Left) OpenWindow();
+            if (click.Button == Forms.MouseButtons.Right) _menu.Open(new Point(Forms.Cursor.Position.X, Forms.Cursor.Position.Y));
+        };
     }
 
     private void Close()
     {
         _close.Cancel();
         _wake.TrySetResult();
+    }
+
+    /// <summary>The window asks for a backup. While one runs there is nothing to add.</summary>
+    private void AskFromWindow()
+    {
+        if (_backup is null) Ask();
     }
 
     private void Ask()
@@ -104,10 +111,11 @@ internal sealed class Background : IDisposable
     private async Task<bool> BackUpAsync(bool askedFor)
     {
         using var backup = _backup = new CancellationTokenSource();
-        (_backUp.Enabled, _stopBackup.Visible) = (false, true);
+        _menu.Busy = true;
         try
         {
-            var progress = new Progress<BackupProgress>(Show);
+            _pace = new BackupPace(CultureInfo.CurrentCulture);
+            var progress = new Reporter<BackupProgress>(Show);
             await Task.Run(() => _service.BackUpNow(progress, backup.Token));
             Log("Backup finished.");
             return true;
@@ -128,21 +136,32 @@ internal sealed class Background : IDisposable
         finally
         {
             _backup = null;
-            (_backUp.Enabled, _stopBackup.Visible) = (true, false);
+            _menu.Busy = false;
             _icon.Text = "Rewind";
         }
     }
 
+    private BackupPace _pace = new(CultureInfo.CurrentCulture);
+    private DateTime _shown;
+
     private void Show(BackupProgress progress)
     {
-        if (_backup is not null)
-            _icon.Text = progress.BytesTotal > 0 ? $"Rewind is backing up: {100.0 * progress.BytesDone / progress.BytesTotal:0}%" : "Rewind is backing up";
+        var now = DateTime.UtcNow;
+        if (_backup is null) return;
+        _pace.Add(progress, now);
+        if (now - _shown < TimeSpan.FromSeconds(1)) return;
+        _shown = now;
+        // Windows takes no more than 127 letters here.
+        var text = $"Rewind {_pace.PercentText}".TrimEnd() + "\n" + _pace.Describe(now, isShort: true);
+        _icon.Text = text.Length > 127 ? text[..127] : text;
     }
 
     private static void OpenWindow()
     {
-        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true }); }
-        catch (System.ComponentModel.Win32Exception) { } // The person said no to Windows' question.
+        // Through Explorer, so that the window doesn't get this program's administrator rights.
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        try { Process.Start(new ProcessStartInfo(explorer, $"\"{Environment.ProcessPath}\"") { UseShellExecute = false })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception) { }
     }
 
     private void Log(string text)
@@ -159,6 +178,7 @@ internal sealed class Background : IDisposable
 
     public void Dispose()
     {
+        _menu.Close();
         _icon.Visible = false;
         _icon.Dispose();
     }

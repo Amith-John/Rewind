@@ -10,9 +10,11 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>Rewind</AssemblyName>
     <RootNamespace>Rewind.App</RootNamespace>
+    <!-- Rewind runs as administrator. Nothing of it may be unpacked where other programs can change it, and nobody else's code may be loaded at the start. -->
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <StartupHookSupport>false</StartupHookSupport>
     <ApplicationIcon>Assets\rewind.ico</ApplicationIcon>
-    <ApplicationManifest>app.debug.manifest</ApplicationManifest>
-    <ApplicationManifest Condition="'$(Configuration)' == 'Release'">app.manifest</ApplicationManifest>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <!-- Windows Forms is only used for the icon near the clock. Its names clash with WPF's. -->

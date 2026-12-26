@@ -59,7 +59,7 @@ internal sealed class FakeService : IRewindService
         return new NewKey(null!, null!, "KEY");
     }
 
-    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, Rewind.Core.Schedule.CopyChoices? copies = null, string? password = null, NewKey? newKey = null)
+    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, Rewind.Core.Schedule.CopyChoices? copies = null, string? password = null, NewKey? newKey = null, bool duringBackup = false)
     {
         Check(destination, password);
         UsedKey = newKey;
@@ -78,6 +78,29 @@ internal sealed class FakeService : IRewindService
         Interlocked.Increment(ref Backups);
         Backup(progress, cancel);
     }
+    public IReadOnlyList<AppShare>? Sizes;
+    public IReadOnlyList<AppShare>? AppSizes(string snapshotId) => Sizes;
+    public bool Asks, Older;
+    public BackgroundState NearClock = BackgroundState.NotRunning;
+    public int AskedForBackup;
+    public Exception? RestoreFails;
+    public bool AsksFirst => Asks;
+    public bool IsAutomaticOlder() => Older;
+    public BackgroundState Background() => NearClock;
+    public bool AskForBackup()
+    {
+        if (NearClock != BackgroundState.Ready || Older) return false;
+        AskedForBackup++;
+        return true;
+    }
+    public Func<CancellationToken, HistoryInfo?> Measure = _ => null;
+    public HistoryInfo? MeasureBackups(CancellationToken cancel = default) => Measure(cancel);
+    public HistoryInfo? Remembered;
+    public HistoryInfo? History() => Remembered;
+    public BackupProgress? Elsewhere;
+    public bool StoppedElsewhere;
+    public BackupProgress? BackupElsewhere() => Elsewhere;
+    public void StopBackupElsewhere() => StoppedElsewhere = true;
     public IReadOnlyList<SnapshotInfo> Timeline() => Snapshots;
     public SnapshotDetails Details(string snapshotId) => Snapshot!;
     public IReadOnlyList<BrowseItem> Browse(string snapshotId, string portableFolder) =>
@@ -86,6 +109,7 @@ internal sealed class FakeService : IRewindService
     public RestorePreview Preview(RestoreSelection selection) => NextPreview;
     public RestoreReport Restore(RestoreSelection selection, IProgress<string> progress, CancellationToken cancel)
     {
+        if (RestoreFails is not null) throw RestoreFails;
         Restored = selection;
         return Report;
     }

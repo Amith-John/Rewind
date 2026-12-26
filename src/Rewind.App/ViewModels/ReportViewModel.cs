@@ -33,6 +33,9 @@ public sealed class ReportViewModel : PageViewModel
         DoneCommand = new AsyncCommand(main.ShowHomeAsync, () => !IsUndoing);
     }
 
+    /// <summary>For the small shield on the button.</summary>
+    public bool Asks => Host.Service.AsksFirst;
+
     public string Title { get; }
     public string Intro { get; }
     public IReadOnlyList<ReportSection> Sections { get; }

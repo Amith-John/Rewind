@@ -235,7 +235,6 @@ public class TimelineTests
         var (_, page) = await Open(Make.SetUpService(0).With(service => service.Snapshots =
             [.. Enumerable.Range(1, 3).Select(day => new SnapshotInfo("s" + day, new DateTime(2026, 12, day, 9, 0, 0, DateTimeKind.Utc)))]));
         Assert.True(page.Dates.Count > 1);
-        Assert.Equal(page.Dates.Reverse(), page.OldestFirst);
         Assert.False(page.NewerCommand.CanExecute(null));
         page.OlderCommand.Execute(null);
         Assert.Equal(page.Dates[1], page.SelectedDate);
@@ -314,22 +313,22 @@ public class TimelineTests
             reported.Set();
             release.Wait(5000);
         };
-        var (_, page) = await Open(service);
+        var (main, page) = await Open(service);
 
         var first = page.BackUpCommand.ExecuteAsync();
         Assert.True(reported.Wait(5000));
         Assert.False(page.BackUpCommand.CanExecute(null));
         var second = page.BackUpCommand.ExecuteAsync();
-        Assert.True(page.IsBackingUp);
-        Assert.Equal(25, page.Percent);
-        Assert.Equal("photo.jpg", page.CurrentItem);
-        Assert.False(page.IsIndeterminate);
+        Assert.True(main.Job.IsRunning);
+        Assert.Equal(25, main.Job.Percent);
+        Assert.Equal("photo.jpg", main.Job.CurrentItem);
+        Assert.False(main.Job.IsIndeterminate);
 
         release.Set();
         await Task.WhenAll(first, second);
 
         Assert.Equal(1, service.Backups);
-        Assert.False(page.IsBackingUp);
+        Assert.False(main.Job.IsRunning);
     }
 
     [Fact]
@@ -337,12 +336,12 @@ public class TimelineTests
     {
         var service = Make.SetUpService();
         service.Backup = (_, _) => throw new InvalidOperationException("The backup drive was disconnected.");
-        var (_, page) = await Open(service);
+        var (main, page) = await Open(service);
 
         await page.BackUpCommand.ExecuteAsync();
 
         Assert.Equal("The backup drive was disconnected.", page.Message);
-        Assert.False(page.IsBackingUp);
+        Assert.False(main.Job.IsRunning);
         Assert.True(page.BackUpCommand.CanExecute(null));
     }
 
@@ -358,16 +357,16 @@ public class TimelineTests
             cancel.WaitHandle.WaitOne(5000);
             cancel.ThrowIfCancellationRequested();
         };
-        var (_, page) = await Open(service);
+        var (main, page) = await Open(service);
         var run = page.BackUpCommand.ExecuteAsync();
         Assert.True(started.Wait(5000));
-        Assert.True(page.IsIndeterminate);
+        Assert.True(main.Job.IsIndeterminate);
 
-        page.CancelCommand.Execute(null);
+        main.Job.CancelCommand.Execute(null);
         await run;
 
         Assert.Equal("Backup cancelled. Your earlier backups are safe.", page.Message);
-        Assert.False(page.IsBackingUp);
+        Assert.False(main.Job.IsRunning);
     }
 
     [Fact]

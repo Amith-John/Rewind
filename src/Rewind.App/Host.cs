@@ -39,5 +39,7 @@ public record Host(IRewindService Service, IDialogs Dialogs, TimeProvider Clock,
     public DateTime Local(DateTime utc) =>
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Clock.LocalTimeZone);
 
+    public DateTime UtcNow => Clock.GetUtcNow().UtcDateTime;
+
     public DateTime LocalNow => Local(Clock.GetUtcNow().UtcDateTime);
 }

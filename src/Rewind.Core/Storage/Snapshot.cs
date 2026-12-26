@@ -22,4 +22,10 @@ public record MachineValue(string Name, Microsoft.Win32.RegistryValueKind Kind, 
 /// <summary>Everything known about one backup. Paths are portable, see <see cref="Paths.PathTokens"/>.</summary>
 public record Snapshot(string Id, DateTime TakenUtc, string PcName, string UserName, string UserProfile,
     IReadOnlyList<FileEntry> Files, IReadOnlyList<InstalledApp> Apps, IReadOnlyList<string> RegistryPieces,
-    IReadOnlyList<SkippedItem> Skipped);
+    IReadOnlyList<SkippedItem> Skipped,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] BackupStats? Stats = null);
+
+/// <summary>How the backup went. Backups made before this was recorded have none.</summary>
+/// <param name="NewBytes">The size of the files that were new or changed.</param>
+/// <param name="Seconds">From the start of getting ready.</param>
+public record BackupStats(long NewBytes, double Seconds);

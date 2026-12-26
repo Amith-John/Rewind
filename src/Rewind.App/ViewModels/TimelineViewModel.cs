@@ -16,25 +16,117 @@ public sealed class TimelineViewModel : PageViewModel
     private FileNode? _selectedFile;
     private CancellationTokenSource? _cancel;
     private Task _running = Task.CompletedTask;
-    private bool _isBackingUp, _isCopying, _isDisconnected, _showSkipped, _isIndeterminate, _hasStatus, _canBackUp;
-    private double _percent;
+    private bool _isCopying, _isDisconnected, _showSkipped, _hasStatus, _canBackUp;
     private int _selectedTab;
-    private string _workTitle = "", _currentItem = "", _driveText = "", _lastBackupText = "";
+    private string _currentItem = "", _driveText = "", _lastBackupText = "";
 
     public TimelineViewModel(MainViewModel main) : base(main)
     {
         Unfinished = new UnfinishedViewModel(main);
-        BackUpCommand = new AsyncCommand(() => _running = BackUpAsync(), () => _canBackUp && !IsWorking);
-        CancelCommand = new RelayCommand(Cancel, () => IsWorking);
-        RefreshCommand = new AsyncCommand(LoadAsync, () => !IsWorking);
-        SaveFileCommand = new AsyncCommand(() => _running = SaveFileAsync(), () => _canBackUp && HasBackups && !IsWorking);
-        SettingsCommand = new AsyncCommand(() => main.ShowSetupAsync(SetupMode.Settings), () => !IsWorking && !main.RestoreOnly);
-        SetUpCommand = new AsyncCommand(() => main.ShowSetupAsync(SetupMode.SetUp), () => !IsWorking);
-        CopyCommand = new AsyncCommand(() => _running = CopyAsync(), () => SelectedFile is { Portable.Length: > 0 } && !IsWorking);
+        BackUpCommand = new AsyncCommand(BackUpAsync, () => _canBackUp && !IsWorking);
+        CancelCommand = new RelayCommand(Cancel, () => IsCopying);
+        RefreshCommand = new AsyncCommand(LoadAsync, () => !IsCopying);
+        SaveFileCommand = new AsyncCommand(SaveFileAsync, () => _canBackUp && HasBackups && !IsWorking);
+        SettingsCommand = new AsyncCommand(() => main.ShowSetupAsync(SetupMode.Settings), () => !IsCopying && !main.RestoreOnly);
+        SetUpCommand = new AsyncCommand(() => main.ShowSetupAsync(SetupMode.SetUp), () => !IsCopying);
+        CopyCommand = new AsyncCommand(() => _running = CopyAsync(), () => SelectedFile is { Portable.Length: > 0 } && !IsCopying);
         RestoreCommand = new AsyncCommand(RestoreAsync, CanRestore);
         OlderCommand = new RelayCommand(() => Step(1), () => CanStep(1));
         NewerCommand = new RelayCommand(() => Step(-1), () => CanStep(-1));
         ToggleSkippedCommand = new RelayCommand(() => ShowSkipped = !ShowSkipped);
+    }
+
+    private Overview _overview = new();
+    private ServiceStatus? _status;
+    private HistoryInfo? _history;
+    private IReadOnlyList<SnapshotInfo> _snapshots = [];
+
+    /// <summary>The panels at the top.</summary>
+    public Overview Overview { get => _overview; private set => Set(ref _overview, value); }
+    public BackupJob Job => Main.Job;
+    public string JobTitle => Job.Title == "Backing up" && _status?.Destination is { } place ? $"Backing up to {place}" : Job.Title;
+    public string BackUpText => Job.IsRunning ? "Backing up" : "Back up now";
+    /// <summary>Why Restore is off, or how much would be restored.</summary>
+    public string RestoreText => Job.IsRunning ? "Restoring is available after this backup" : IsDisconnected ? $"Connect {_status?.Destination ?? "the drive"} to restore"
+        : Apps.Count == 0 ? "" : $"{Apps.Where(row => row.IsTicked).Sum(row => row.Members.Count).ToString("N0", Host.Culture)} of {Words.Count(Apps.Sum(row => row.Members.Count), "app", "apps", Host.Culture)}{SelectedFolders} selected{SelectedSize}";
+
+    private IReadOnlyList<AppShare>? _sizes;
+
+    /// <summary>The working out of what each app takes up, so callers can wait for it.</summary>
+    public Task Sizing { get; private set; } = Task.CompletedTask;
+
+    private string SelectedFolders => Folders.Count(folder => folder.IsTicked) is > 0 and var count ? $" and {Words.Count(count, "folder", "folders", Host.Culture)}" : "";
+
+    /// <summary>Everything ticked, each file once. Folders of files never hold what belongs to an app.</summary>
+    private string SelectedSize
+    {
+        get
+        {
+            if (_sizes is null || _details is null) return "";
+            var names = Apps.Where(row => row.IsTicked).SelectMany(row => row.Members).Select(app => app.Name).ToHashSet();
+            var folders = Folders.Where(folder => folder.IsTicked).Select(folder => folder.Portable).ToHashSet();
+            var bytes = _sizes.Where(share => share.Apps.Any(names.Contains)).Sum(share => share.Bytes) + _details.Folders.Where(folder => folders.Contains(folder.Portable)).Sum(folder => folder.Bytes);
+            return $"  ·  {Words.Size(bytes, Host.Culture)}";
+        }
+    }
+
+    private async Task SizeAsync(string id)
+    {
+        IReadOnlyList<AppShare>? sizes;
+        // A backup that can't be read has already said so.
+        try { sizes = await Task.Run(() => Host.Service.AppSizes(id)); }
+        catch (Exception) { return; }
+        if (sizes is null || SelectedDate?.Id != id || _details?.Id != id) return;
+        _sizes = sizes;
+        foreach (var row in Apps)
+        {
+            var bytes = sizes.Where(share => row.Members.Any(app => share.Apps.Contains(app.Name))).Sum(share => share.Bytes);
+            row.ShowSize(bytes > 0 ? Words.Size(bytes, Host.Culture) : null);
+        }
+        Raise(nameof(HasSizes));
+        Raise(nameof(RestoreText));
+    }
+    public string? WhyOff => Job.IsRunning ? "Available after this backup" : IsDisconnected ? "Connect the backup drive first" : null;
+    public bool HasSizes => Apps.Any(row => row.Size.Length > 0);
+    public string AppsCount => Apps.Sum(row => row.Members.Count).ToString("N0", Host.Culture);
+    public string FilesCount => _details is { FileCount: > 0 } ? _details.FileCount.ToString("N0", Host.Culture) : "";
+    public string PreferencesCount => Preferences.Count.ToString("N0", Host.Culture);
+
+    /// <summary>The measuring of the backup folder, so callers can wait for it.</summary>
+    public Task Measuring { get; private set; } = Task.CompletedTask;
+
+    private void ShowOverview()
+    {
+        Overview = Overview.Make(Host, _status, _history, _snapshots, _details, Main.RestoreOnly);
+        foreach (var name in new[] { nameof(JobTitle), nameof(BackUpText), nameof(RestoreText), nameof(WhyOff) }) Raise(name);
+    }
+
+    private async Task MeasureAsync()
+    {
+        _measuring?.Cancel();
+        if (IsDisconnected || Job.IsRunning || _history is null) return;
+        using var stop = _measuring = new CancellationTokenSource();
+        // It can take a while on a large backup, and nothing waits for it.
+        try
+        {
+            if (await Task.Run(() => Host.Service.MeasureBackups(stop.Token)) is not { } known) return;
+            _history = known;
+            ShowOverview();
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        finally { if (_measuring == stop) _measuring = null; }
+    }
+
+    private CancellationTokenSource? _measuring;
+
+    /// <summary>Called every few seconds: notices when the drive is plugged in.</summary>
+    public async Task LookForDriveAsync()
+    {
+        if (!IsBusy) await LookAtBackgroundAsync();
+        if (!IsDisconnected || IsBusy || IsWorking) return;
+        try { if (!(await Task.Run(Host.Service.Status)).Connected) return; }
+        catch (Exception) { return; }
+        if (IsDisconnected && !IsBusy) await LoadAsync();
     }
 
     public UnfinishedViewModel Unfinished { get; }
@@ -51,8 +143,6 @@ public sealed class TimelineViewModel : PageViewModel
     public RelayCommand OlderCommand { get; }
     public RelayCommand NewerCommand { get; }
 
-    /// <summary>The same dates for the ruler at the side, where now is at the bottom.</summary>
-    public ObservableCollection<DateEntry> OldestFirst { get; } = [];
     public bool HasBackups => Dates.Count > 0;
     public ObservableCollection<DateEntry> Dates { get; } = [];
     public ObservableCollection<AppRow> Apps { get; } = [];
@@ -69,15 +159,9 @@ public sealed class TimelineViewModel : PageViewModel
     public bool IsDisconnected { get => _isDisconnected; private set => Set(ref _isDisconnected, value); }
     public bool HasNoBackups => _hasStatus && !IsDisconnected && !IsBusy && Dates.Count == 0;
     public bool HasDetails => _details is not null;
-    public bool IsBackingUp { get => _isBackingUp; private set => Set(ref _isBackingUp, value); }
-    /// <summary>What the progress bar is for.</summary>
-    public string WorkTitle { get => _workTitle; private set => Set(ref _workTitle, value); }
     public bool IsCopying { get => _isCopying; private set => Set(ref _isCopying, value); }
-    private bool IsWorking => IsBackingUp || IsCopying;
-    public double Percent { get => _percent; private set => Set(ref _percent, value); }
-    public bool IsIndeterminate { get => _isIndeterminate; private set => Set(ref _isIndeterminate, value); }
+    private bool IsWorking => Main.Job.IsRunning || IsCopying;
     public string CurrentItem { get => _currentItem; private set => Set(ref _currentItem, value); }
-    public string PercentText => IsIndeterminate ? "" : (Percent / 100).ToString("P0", Host.Culture);
     public bool ShowSkipped { get => _showSkipped; set => Set(ref _showSkipped, value); }
     public string? SkippedSummary => Skipped.Count == 0 ? null : Words.SkippedSummary(Skipped.Count);
     public string DetailsTitle => _details is null ? "" : $"From {_details.PcName}, signed in as {_details.UserName}";
@@ -106,15 +190,23 @@ public sealed class TimelineViewModel : PageViewModel
         }
     }
 
-    public override string? CloseQuestion =>
-        IsSaving ? "A file is still being saved. Stop it and close Rewind?"
-        : IsBackingUp ? "A backup is still running. Stop it and close Rewind?"
-        : IsCopying ? "Files are still being copied. Stop and close Rewind?" : null;
+    public override string? CloseQuestion => IsCopying ? "Files are still being copied. Stop and close Rewind?" : null;
 
     public override async Task StopAsync()
     {
         Cancel();
         await _running;
+    }
+
+    public override async Task JobChangedAsync(string? outcome)
+    {
+        // It would fight with the backup over the same hard disk.
+        if (Main.Job.IsRunning) _measuring?.Cancel();
+        if (Main.Job.IsRunning) Message = null;
+        else await LoadAsync();
+        ShowOverview();
+        RefreshCommands();
+        if (outcome is not null) Message = outcome;
     }
 
     public override async Task LoadAsync()
@@ -126,17 +218,22 @@ public sealed class TimelineViewModel : PageViewModel
         await Try(async () =>
         {
             var status = await Task.Run(Host.Service.Status);
-            var snapshots = status.Connected ? await Task.Run(Host.Service.Timeline) : [];
+            _history = await Task.Run(Host.Service.History);
+            // While the drive is away, the dates this PC remembers are still true.
+            var snapshots = _snapshots = status.Connected ? await Task.Run(Host.Service.Timeline) : [.. _history?.Backups.Select(note => new SnapshotInfo(note.Id, note.TakenUtc)) ?? []];
+            var sizes = _history?.Backups.ToDictionary(note => note.Id, note => note.NewBytes) ?? [];
             ShowStatus(status);
             var now = Host.LocalNow;
             SelectedDate = null;
             Dates.Clear();
-            OldestFirst.Clear();
             foreach (var snapshot in snapshots.OrderByDescending(s => s.TakenUtc))
             {
                 var local = Host.Local(snapshot.TakenUtc);
-                Dates.Add(new DateEntry(snapshot.Id, Words.DateLabel(local, now, Host.Culture), Words.Ago(local, now)));
-                OldestFirst.Insert(0, Dates[^1]);
+                Dates.Add(new DateEntry(snapshot.Id, Words.DateLabel(local, now, Host.Culture), Words.Ago(local, now))
+                {
+                    Day = Words.Day(local, now, Host.Culture), Time = local.ToString("t", Host.Culture),
+                    Size = sizes.GetValueOrDefault(snapshot.Id) is { } bytes ? Words.Size(bytes, Host.Culture) : "-",
+                });
             }
             SelectedDate = Dates.FirstOrDefault(date => date.Id == keep) ?? Dates.FirstOrDefault();
             await Loading;
@@ -144,7 +241,10 @@ public sealed class TimelineViewModel : PageViewModel
         IsBusy = false;
         Raise(nameof(HasNoBackups));
         Raise(nameof(HasBackups));
+        ShowOverview();
         RefreshCommands();
+        Measuring = MeasureAsync();
+        await LookAtBackgroundAsync();
     }
 
     private bool CanStep(int by) => SelectedDate is { } date && Dates.IndexOf(date) + by is >= 0 and var at && at < Dates.Count;
@@ -153,7 +253,7 @@ public sealed class TimelineViewModel : PageViewModel
 
     private void ShowStatus(ServiceStatus status)
     {
-        _hasStatus = true;
+        (_hasStatus, _status) = (true, status);
         IsDisconnected = !status.Connected;
         _canBackUp = !Main.RestoreOnly && status.Connected && status.Destination is not null;
         var drive = status.Destination is null ? "Your backups" : $"Backups on {status.Destination}";
@@ -168,6 +268,7 @@ public sealed class TimelineViewModel : PageViewModel
     private async Task LoadDetailsAsync(DateEntry? date)
     {
         _details = null;
+        _sizes = null;
         SelectedFile = null;
         ShowSkipped = false;
         Apps.Clear();
@@ -175,7 +276,7 @@ public sealed class TimelineViewModel : PageViewModel
         Preferences.Clear();
         Skipped.Clear();
         RaiseDetails();
-        if (date is null) return;
+        if (date is null || IsDisconnected) return;
 
         await Try(async () =>
         {
@@ -191,12 +292,17 @@ public sealed class TimelineViewModel : PageViewModel
             foreach (var name in details.Preferences) Add(Preferences, new PreferenceRow(name));
             foreach (var item in details.Skipped) Skipped.Add(item);
             RaiseDetails();
+            Sizing = SizeAsync(date.Id);
         });
     }
 
     private void Add<T>(ObservableCollection<T> list, T item) where T : ObservableObject
     {
-        item.PropertyChanged += (_, _) => RestoreCommand.Refresh();
+        item.PropertyChanged += (_, _) =>
+        {
+            RestoreCommand.Refresh();
+            Raise(nameof(RestoreText));
+        };
         list.Add(item);
     }
 
@@ -205,10 +311,12 @@ public sealed class TimelineViewModel : PageViewModel
         Raise(nameof(HasDetails));
         Raise(nameof(SkippedSummary));
         Raise(nameof(DetailsTitle));
+        foreach (var name in new[] { nameof(HasSizes), nameof(AppsCount), nameof(FilesCount), nameof(PreferencesCount) }) Raise(name);
+        ShowOverview();
         RestoreCommand.Refresh();
     }
 
-    private static IEnumerable<AppRow> Rows(IReadOnlyList<AppInBackup> apps)
+    private IEnumerable<AppRow> Rows(IReadOnlyList<AppInBackup> apps)
     {
         foreach (var app in apps.Where(a => !a.IsRuntime).OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase))
         {
@@ -243,14 +351,46 @@ public sealed class TimelineViewModel : PageViewModel
             })];
     }
 
-    private Task BackUpAsync() => WorkAsync("Backing up", (progress, cancel) =>
+    /// <summary>True when Windows will ask first, for the small shield on the buttons.</summary>
+    public bool BackUpAsks { get; private set; }
+    public bool SavingAsks => Host.Service.AsksFirst;
+    /// <summary>Automatic backups still use an older Rewind.</summary>
+    public bool IsAutomaticOlder { get; private set; }
+
+    private async Task LookAtBackgroundAsync()
+    {
+        try
+        {
+            (BackUpAsks, IsAutomaticOlder) = await Task.Run(() =>
+            {
+                var older = Host.Service.IsAutomaticOlder();
+                return (Host.Service.AsksFirst && (older || Host.Service.Background() != BackgroundState.Ready), older && !Main.RestoreOnly);
+            });
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { return; }
+        Raise(nameof(BackUpAsks));
+        Raise(nameof(IsAutomaticOlder));
+    }
+
+    private async Task BackUpAsync()
+    {
+        Message = null;
+        // Rewind near the clock has the rights already, so Windows needn't ask.
+        if (await Task.Run(Host.Service.AskForBackup)) await Main.Job.FollowAsync();
+        else await BackUpHereAsync();
+    }
+
+    private Task BackUpHereAsync() => RunAsync("Backing up", (progress, cancel) =>
     {
         Host.Service.BackUpNow(progress, cancel);
         return "Backup finished.";
     }, "Backup cancelled. Your earlier backups are safe.");
 
-    private bool IsSaving => IsBackingUp && WorkTitle == SavingTitle;
-    private const string SavingTitle = "Saving to a file";
+    private async Task RunAsync(string title, Func<IProgress<BackupProgress>, CancellationToken, string> work, string whenCancelled)
+    {
+        await Main.Job.RunAsync(title, work, whenCancelled);
+        await Main.Reacting;
+    }
 
     private async Task SaveFileAsync()
     {
@@ -282,45 +422,13 @@ public sealed class TimelineViewModel : PageViewModel
             if (!await Try(async () => { if (!await Main.WithPasswordAsync(true, typed => { Host.Service.CheckPassword(file, typed!); right = typed; })) throw new OperationCanceledException(); })) return;
             password = right;
         }
-        await WorkAsync(SavingTitle, (progress, cancel) =>
+        await RunAsync(BackupJob.SavingTitle, (progress, cancel) =>
         {
             var saved = Host.Service.SaveToFile(file, password, newKey, progress, cancel);
             var text = saved.Added == 0 ? $"{file} was already up to date."
                 : $"Added {Words.Count(saved.Added, "backup", "backups", Host.Culture)} to {file}.";
             return saved.Problems == 0 ? text : text + $" {Words.Count(saved.Problems, "damaged part", "damaged parts", Host.Culture)} of the backup couldn't be read.";
         }, there.Backups == BackupsHere.None ? "Stopped. No file was made." : "Stopped. The file still holds what was saved before.");
-    }
-
-    /// <param name="work">Returns what to say when it is done.</param>
-    private async Task WorkAsync(string title, Func<IProgress<BackupProgress>, CancellationToken, string> work, string whenCancelled)
-    {
-        using var cancel = _cancel = new CancellationTokenSource();
-        Message = null;
-        Percent = 0;
-        IsIndeterminate = true;
-        CurrentItem = "Getting ready...";
-        WorkTitle = title;
-        IsBackingUp = true;
-        Raise(nameof(PercentText));
-        RefreshCommands();
-        var progress = new Reporter<BackupProgress>(Show);
-        string? outcome = null;
-        var done = await Try(async () => outcome = await Task.Run(() => work(progress, cancel.Token)));
-        var cancelled = !done && cancel.IsCancellationRequested;
-        _cancel = null;
-        IsBackingUp = false;
-        var failure = Message;
-        await LoadAsync();
-        Message = cancelled ? whenCancelled : failure ?? outcome;
-    }
-
-    private void Show(BackupProgress progress)
-    {
-        if (!IsBackingUp) return;
-        IsIndeterminate = progress.BytesTotal <= 0;
-        Percent = IsIndeterminate ? 0 : Math.Clamp(100.0 * progress.BytesDone / progress.BytesTotal, 0, 100);
-        if (_cancel is { IsCancellationRequested: false }) CurrentItem = progress.CurrentItem;
-        Raise(nameof(PercentText));
     }
 
     private void Cancel()

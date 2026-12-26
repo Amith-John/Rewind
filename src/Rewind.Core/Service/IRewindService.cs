@@ -26,6 +26,9 @@ public record SnapshotInfo(string Id, DateTime TakenUtc);
 public record AppInBackup(string Name, string? Version, bool CanInstall, bool HasSettings, bool IsGuess, bool IsRuntime, string? HowToInstall,
     bool IsCopied = false);
 
+/// <summary>Files in a backup that belong to these apps together. Usually it is one app; some share a folder.</summary>
+public record AppShare(IReadOnlyList<string> Apps, long Bytes);
+
 /// <param name="IsChosen">Whether it will be copied: the user's choice, or else Rewind's own.</param>
 /// <param name="Warning">Why Rewind wouldn't copy it by itself, or null.</param>
 public record CopyableApp(string Name, string Folder, long Bytes, bool IsChosen, string? Warning);
@@ -34,7 +37,11 @@ public record CopyableApp(string Name, string Folder, long Bytes, bool IsChosen,
 public record FolderInBackup(string Portable, string Label, long Bytes, int FileCount);
 
 public record SnapshotDetails(string Id, DateTime TakenUtc, string PcName, string UserName, IReadOnlyList<AppInBackup> Apps,
-    IReadOnlyList<FolderInBackup> Folders, IReadOnlyList<string> Preferences, IReadOnlyList<SkippedItem> Skipped);
+    IReadOnlyList<FolderInBackup> Folders, IReadOnlyList<string> Preferences, IReadOnlyList<SkippedItem> Skipped)
+{
+    /// <summary>All files, also those that belong to apps.</summary>
+    public int FileCount { get; init; }
+}
 
 public record BrowseItem(string Portable, string Name, bool IsFolder, long Bytes, DateTime ModifiedUtc);
 
@@ -63,7 +70,8 @@ public interface IRewindService
     /// <param name="copies">Which apps to copy whole. Null keeps the earlier choice.</param>
     /// <param name="password">Opens encrypted backups that this PC doesn't know yet.</param>
     /// <param name="newKey">Encrypts new backups. Show its recovery key first.</param>
-    void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies = null, string? password = null, NewKey? newKey = null);
+    /// <param name="duringBackup">A backup is running. It isn't disturbed, the changes count from the next one, and the place must stay the same.</param>
+    void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies = null, string? password = null, NewKey? newKey = null, bool duringBackup = false);
     /// <summary>Makes a key for new encrypted backups. Slow on purpose.</summary>
     NewKey MakeKey(string password);
     /// <summary>What is in a folder or .rewind file.</summary>
@@ -86,9 +94,29 @@ public interface IRewindService
     SavedFile SaveToFile(string path, string? password, NewKey? newKey, IProgress<BackupProgress> progress, CancellationToken cancel);
 
     void BackUpNow(IProgress<BackupProgress> progress, CancellationToken cancel);
+    /// <summary>How far a backup is that the background app is making, or null when it isn't making one.</summary>
+    BackupProgress? BackupElsewhere() => null;
+    void StopBackupElsewhere() { }
+
+    /// <summary>True when Windows asks the person before each step that changes the PC, because the window has no administrator rights.</summary>
+    bool AsksFirst => false;
+    BackgroundState Background() => BackgroundState.NotRunning;
+    /// <summary>Has the background app make a backup now. False when it isn't there, or is too old to understand.</summary>
+    bool AskForBackup() => false;
+    /// <summary>True when automatic backups are made by an older version than this one.</summary>
+    bool IsAutomaticOlder() => false;
+    /// <summary>Starts the background app again if it should be running.</summary>
+    void WakeBackground() { }
+
+    /// <summary>What is known about the backups, also while the drive is away. Null when there is nothing to tell.</summary>
+    HistoryInfo? History() => null;
+    /// <summary>Works out how much room the backups take, unless that is known already. Slow. Null when it can't be done now.</summary>
+    HistoryInfo? MeasureBackups(CancellationToken cancel = default) => null;
 
     IReadOnlyList<SnapshotInfo> Timeline();
     SnapshotDetails Details(string snapshotId);
+    /// <summary>What the apps in a backup take up, before compression: copied programs and saved settings files. Slow for a large backup.</summary>
+    IReadOnlyList<AppShare>? AppSizes(string snapshotId) => null;
     IReadOnlyList<BrowseItem> Browse(string snapshotId, string portableFolder);
     /// <summary>Copies chosen files or folders from a backup into another folder.</summary>
     RestoreReport CopyOut(string snapshotId, IReadOnlyList<string> portablePaths, string toFolder, CancellationToken cancel);

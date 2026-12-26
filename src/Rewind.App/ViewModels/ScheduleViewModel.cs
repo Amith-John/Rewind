@@ -22,6 +22,19 @@ public sealed class ScheduleViewModel : ObservableObject
     public bool IsWeekly { get => _choice == 168; set => Choose(168, value); }
     public bool IsCustom { get => _choice == 0; set => Choose(0, value); }
 
+    /// <summary>All choices in one: the hours, 0 for the user's own number, or -1 for only when asked.</summary>
+    public int Pick
+    {
+        get => IsOn ? _choice : -1;
+        set
+        {
+            if (value == Pick) return;
+            _isOn = value >= 0;
+            if (value >= 0) _choice = value;
+            Raise("");
+        }
+    }
+
     public string Number { get => _number; set => Change(ref _number, value); }
     public bool InDays { get => _inDays; set => Change(ref _inDays, value); }
     public bool InHours { get => !InDays; set => InDays = !value; }

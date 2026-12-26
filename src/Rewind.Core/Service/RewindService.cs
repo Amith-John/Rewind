@@ -28,7 +28,12 @@ public sealed record RewindOptions
     /// <summary>Documents, Pictures and so on, wherever the user has moved them.</summary>
     public Func<IReadOnlyList<string>> KnownFolders { get; init; } = FindKnownFolders;
     public TimeProvider Clock { get; init; } = TimeProvider.System;
+    /// <summary>Whether this program has administrator rights.</summary>
+    public bool IsElevated { get; init; } = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+    /// <summary>Where copying files out keeps what it replaces when it runs without those rights.</summary>
+    public string OwnUndoRoot { get; init; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rewind", "Before copy");
     public BackgroundSignal Background { get; init; } = new("Rewind.Background");
+    public BackupNews News { get; init; } = new("Rewind");
     /// <summary>Longest part of a .rewind file saved to a path, or 0 for one piece.</summary>
     public Func<string, long> PartBytes { get; init; } = path => DriveSpace.HasSmallFiles(path) ? ArchiveFile.Fat32PartBytes : 0;
     public Func<IReadOnlyList<UninstallEntry>> ReadUninstall { get; init; } = UninstallReader.Read;
@@ -75,7 +80,6 @@ public sealed record RewindOptions
 
 public sealed class RewindService(RewindOptions options) : IRewindService
 {
-    private const string ExeName = "Rewind.exe";
     private const string Undone = " undone";
 
     private sealed record Loaded(Snapshot Snapshot, SettingsCatalog Catalog);
@@ -125,6 +129,8 @@ public sealed class RewindService(RewindOptions options) : IRewindService
             using var probe = new FileStream(Path.Combine(destination, $"rewind-{Guid.NewGuid():N}.tmp"), FileMode.CreateNew,
                 FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
         }
+        // With administrator rights it may still work, and that is tried when the choice is saved.
+        catch (UnauthorizedAccessException) when (!options.IsElevated) { return null; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return "Rewind can't save files here. The drive may be full or read-only."; }
         return null;
     }
@@ -134,7 +140,7 @@ public sealed class RewindService(RewindOptions options) : IRewindService
     /// <summary>Beside the settings. See the app's QuitMark.</summary>
     public const string QuitFile = "quit.txt";
 
-    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies = null, string? password = null, NewKey? newKey = null)
+    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies = null, string? password = null, NewKey? newKey = null, bool duringBackup = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(everyHours);
         if (WhyNotUsable(destination) is { } reason) throw new InvalidOperationException(reason);
@@ -165,7 +171,8 @@ public sealed class RewindService(RewindOptions options) : IRewindService
                 throw new InvalidOperationException("The backups here aren't encrypted, and can't be changed. Choose another folder for encrypted ones.");
         }
         var before = Config();
-        try { SaveSetUp(repo, destination, extraFolders, everyHours, copies); }
+        if (duringBackup && before?.RepositoryId != repo.Id) throw new InvalidOperationException("The place for backups can't be changed while a backup is running.");
+        try { SaveSetUp(repo, destination, extraFolders, everyHours, copies, duringBackup); }
         catch
         {
             // Automatic backups that worked until now must go on as they were.
@@ -180,12 +187,19 @@ public sealed class RewindService(RewindOptions options) : IRewindService
         }
     }
 
-    private void SaveSetUp(Repository repo, string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies)
+    private void SaveSetUp(Repository repo, string destination, IReadOnlyList<string> extraFolders, int everyHours, CopyChoices? copies, bool duringBackup)
     {
         var schedule = new BackupSchedule(options.Runner);
         var before = Config();
         new AppConfig(repo.Id, destination, extraFolders, everyHours, copies ?? before?.Copies, before?.LastFile).Save(options.StateFolder);
         Use(repo);
+        // The background app reads the new settings itself. Stopping it here would stop its backup.
+        if (duringBackup && before?.EveryHours > 0 && everyHours > 0) return;
+        if (duringBackup && everyHours == 0)
+        {
+            schedule.Remove();
+            return;
+        }
         // After the settings are saved, because the background app reads them as soon as it starts. It is told to stop first,
         // so a new version can take the place of the old one.
         options.Background.Stop();
@@ -318,16 +332,142 @@ public sealed class RewindService(RewindOptions options) : IRewindService
 
     public void BackUpNow(IProgress<BackupProgress> progress, CancellationToken cancel)
     {
+        var started = options.Clock.GetUtcNow().UtcDateTime;
+        DrivePriority.UseNormal();
         var repo = Connected();
         RefuseIfDowngraded(repo.Id, repo.IsEncrypted);
-        var (found, problems) = FindApps(repo);
-        var notes = problems.ToList();
-        var apps = WithCopies(found, repo, notes);
+        // Says so now, and not after minutes of getting ready.
+        repo.Lock().Dispose();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        using var teller = options.News.Tell(stop.Cancel);
+        _isTelling = teller is not null;
+        try { BackUp(repo, new Told(progress, teller, started), started, stop.Token); }
+        finally { _isTelling = false; }
+    }
+
+    private volatile bool _isTelling;
+
+    public BackupProgress? BackupElsewhere() => _isTelling ? null : options.News.Read();
+    public void StopBackupElsewhere() => options.News.AskToStop();
+
+    /// <summary>Passes progress on to the window here and to one that may be open elsewhere.</summary>
+    private sealed class Told(IProgress<BackupProgress> here, BackupNews.Teller? elsewhere, DateTime startedUtc) : IProgress<BackupProgress>
+    {
+        public void Report(BackupProgress value)
+        {
+            value = value with { StartedUtc = startedUtc };
+            elsewhere?.Report(value);
+            here.Report(value);
+        }
+    }
+
+    private void BackUp(Repository repo, IProgress<BackupProgress> progress, DateTime started, CancellationToken cancel)
+    {
+        void Prepare(string step) => progress.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Preparing, Step = step });
+        Prepare("Listing your apps");
+        var (apps, notes, registry) = Patience.Run(() =>
+        {
+            var (found, problems) = FindApps(repo);
+            var said = problems.ToList();
+            Prepare("Measuring the apps to copy whole");
+            var copies = WithCopies(found, repo, said);
+            Prepare("Reading Windows and app settings");
+            return (copies, said, options.CaptureRegistry());
+        }, cancel);
         var roots = Roots(ExtraFolders, apps);
         var scanner = new FileScanner(ExclusionRules.Default(), options.Tokens, [repo.Folder]);
-        new BackupEngine(repo, scanner, options.Tokens, options.OpenShadow, options.Clock) { PcName = options.PcName }
-            .Run(new BackupRequest(roots, apps, options.CaptureRegistry(), notes), progress, cancel);
-        CopyApp(repo.Folder);
+        var snapshot = new BackupEngine(repo, scanner, options.Tokens, options.OpenShadow, options.Clock) { PcName = options.PcName, StartedUtc = started }
+            .Run(new BackupRequest(roots, apps, registry, notes), progress, cancel);
+        AppFiles.CopyTo(options.ExePath, repo.Folder);
+        Remember(repo, NoteOn(snapshot));
+        // The window can't keep the answer, so it is worked out here.
+        if (!cancel.IsCancellationRequested) MeasureBackups(cancel);
+    }
+
+    public BackgroundState Background() => options.Background.State();
+    public bool AskForBackup() => !IsAutomaticOlder() && options.Background.AskForBackup();
+
+    public bool IsAutomaticOlder()
+    {
+        if (Config() is not { EveryHours: > 0 }) return false;
+        var installed = new FileInfo(Path.Combine(options.InstallFolder, AppFiles.Exe));
+        return options.Background.State() == BackgroundState.Older
+            || (installed.Exists && !AppFiles.IsSame(options.ExePath, installed.FullName) && installed.LastWriteTimeUtc < File.GetLastWriteTimeUtc(options.ExePath));
+    }
+
+    public void WakeBackground()
+    {
+        if (Config() is not { EveryHours: > 0 } || IsAutomaticOlder() || options.Background.State() != BackgroundState.NotRunning) return;
+        File.Delete(Path.Combine(options.StateFolder, QuitFile));
+        new BackupSchedule(options.Runner).StartNow();
+    }
+
+    /// <summary>True when the backups are encrypted and only an administrator can get at the key this PC remembers.</summary>
+    public bool IsKeyOutOfReach() => options.ProtectState && !options.IsElevated && FindRepository(Config()) is { IsLocked: true };
+
+    /// <summary>After somebody else changed the settings. A key that was just used stays usable until the window closes.</summary>
+    public void LookAgain(string destination, string? password, NewKey? newKey)
+    {
+        (_opened, _loaded) = (null, null);
+        if (Repository.Open(destination) is not { IsLocked: true } repo) return;
+        if (newKey is not null && repo.KeyInfo!.IsFor(newKey.Key)) repo.UseKey(newKey.Key);
+        else if (password is not null) repo.Unlock(password);
+        else return;
+        Use(repo);
+    }
+
+    private static BackupNote NoteOn(Snapshot snapshot) => new(snapshot.Id, snapshot.Stats?.NewBytes, snapshot.Stats?.Seconds,
+        snapshot.Files.Count(file => file.Kind == EntryKind.File), snapshot.Apps.Count, snapshot.Skipped.Count);
+
+    private HistoryInfo? Remember(Repository repo, BackupNote? news = null)
+    {
+        try
+        {
+            var place = Path.GetDirectoryName(repo.Folder)!;
+            var (free, total) = repo.Space();
+            var root = Path.GetPathRoot(place)!;
+            string? name = null;
+            try { name = root.Length == 3 ? new DriveInfo(root).VolumeLabel : null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            var before = HistoryInfo.Load(options.StateFolder, repo.Id);
+            var now = (before ?? new HistoryInfo(repo.Id, null, place, 0, 0, default, null, null, []))
+                .With(repo.ListIds(), news) with { DriveName = string.IsNullOrWhiteSpace(name) ? null : name, Place = place, BytesFree = free, BytesTotal = total, SeenUtc = options.Clock.GetUtcNow().UtcDateTime };
+            // Not every look needs writing down.
+            if (before is null || news is not null || now.SeenUtc - before.SeenUtc > TimeSpan.FromHours(1) || !before.Backups.SequenceEqual(now.Backups) || before.Place != place) Keep(now);
+            return now;
+        }
+        catch (IOException) { return null; }
+    }
+
+    // Before the first set-up the folder isn't protected yet, and then nothing is kept.
+    private void Keep(HistoryInfo info)
+    {
+        if (Config() is not null) info.Save(options.StateFolder);
+    }
+
+    public HistoryInfo? History()
+    {
+        if (_file is not null) return null;
+        var config = Config();
+        if (FindRepository(config) is { } repo) return Remember(repo);
+        return config is null ? null : HistoryInfo.Load(options.StateFolder, config.RepositoryId);
+    }
+
+    public HistoryInfo? MeasureBackups(CancellationToken cancel = default)
+    {
+        if (History() is not { } info || _opened is not { } repo || repo.Id != info.RepositoryId) return null;
+        var newest = info.Backups.FirstOrDefault()?.Id;
+        if (info.BackupBytes is not null && info.MeasuredFor == newest) return info;
+        try
+        {
+            var bytes = new DirectoryInfo(repo.Folder).EnumerateFiles("*", SearchOption.AllDirectories)
+                .TakeWhile(_ => !cancel.IsCancellationRequested).Sum(file => file.Length);
+            if (cancel.IsCancellationRequested) return null;
+            info = info with { BackupBytes = bytes, MeasuredFor = newest };
+            Keep(info);
+            return info;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>The extra folders chosen during set-up.</summary>
@@ -512,7 +652,48 @@ public sealed class RewindService(RewindOptions options) : IRewindService
             .Select(group => new FolderInBackup(group.Key!, SnapshotFolders.LabelFor(group.Key!), group.Sum(file => file.Size), group.Count()))
             .OrderBy(folder => folder.Label, StringComparer.CurrentCultureIgnoreCase);
         return new SnapshotDetails(snapshot.Id, snapshot.TakenUtc, snapshot.PcName, snapshot.UserName, apps, [.. folders],
-            [.. WindowsPreferences.All.Select(group => group.Name)], snapshot.Skipped);
+            [.. WindowsPreferences.All.Select(group => group.Name)], snapshot.Skipped)
+            { FileCount = snapshot.Files.Count(file => file.Kind == EntryKind.File) };
+    }
+
+    public IReadOnlyList<AppShare> AppSizes(string snapshotId)
+    {
+        var (snapshot, catalog) = Load(snapshotId);
+        var owners = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var app in snapshot.Apps)
+        {
+            var places = _matcher.Match(app, catalog).Where(match => !match.IsRegistry).Select(match => match.Location);
+            foreach (var place in app.Copy is null ? places : places.Append(app.Copy.Folder))
+            {
+                var key = place.TrimEnd('\\');
+                if (!owners.TryGetValue(key, out var names)) owners[key] = names = [];
+                names.Add(app.Name);
+            }
+        }
+        var sums = new Dictionary<string, (IReadOnlyList<string> Apps, long Bytes)>();
+        var byPath = owners.GetAlternateLookup<ReadOnlySpan<char>>();
+        foreach (var file in snapshot.Files.Where(file => file.Kind == EntryKind.File && file.Size > 0))
+        {
+            // The file itself, then each folder it is in. Folders inside one another may belong to different apps.
+            HashSet<string>? found = null;
+            var isShared = false;
+            for (var path = file.Path.AsSpan(); path.Length > 0; path = path.LastIndexOf('\\') is > 0 and var at ? path[..at] : default)
+            {
+                if (!byPath.TryGetValue(path, out var names)) continue;
+                if (found is null) found = names;
+                else
+                {
+                    if (!isShared) found = [.. found];
+                    isShared = true;
+                    found.UnionWith(names);
+                }
+            }
+            if (found is null) continue;
+            var apps = found.Order(StringComparer.Ordinal).ToList();
+            var together = string.Join('\n', apps);
+            sums[together] = (apps, sums.GetValueOrDefault(together).Bytes + file.Size);
+        }
+        return [.. sums.Values.Select(sum => new AppShare(sum.Apps, sum.Bytes))];
     }
 
     public IReadOnlyList<BrowseItem> Browse(string snapshotId, string portableFolder)
@@ -535,10 +716,11 @@ public sealed class RewindService(RewindOptions options) : IRewindService
 
     public RestoreReport CopyOut(string snapshotId, IReadOnlyList<string> portablePaths, string toFolder, CancellationToken cancel)
     {
-        ProtectBeforeRestore();
+        var ownOnly = options.ProtectState && !options.IsElevated;
+        if (!ownOnly) ProtectBeforeRestore();
         var report = new RestoreReport();
         var files = Load(snapshotId).Snapshot.Files.Where(file => portablePaths.Any(path => PathTokens.IsSameOrInside(file.Path, path)));
-        var undo = new UndoStore(Path.Combine(options.UndoRoot, "copy " + Repository.IdFor(options.Clock.GetUtcNow().UtcDateTime)));
+        var undo = new UndoStore(Path.Combine(ownOnly ? options.OwnUndoRoot : options.UndoRoot, "copy " + Repository.IdFor(options.Clock.GetUtcNow().UtcDateTime)));
         new FileRestorer(Source(), options.Tokens, undo).Restore(files, OverwriteRule.KeepNewer, toFolder, report, cancel);
         return report;
     }
@@ -659,33 +841,19 @@ public sealed class RewindService(RewindOptions options) : IRewindService
     /// <summary>Puts the app on this PC, so the daily backup doesn't depend on the backup drive.</summary>
     private string InstallApp()
     {
-        CopyApp(options.InstallFolder);
-        return Path.Combine(options.InstallFolder, ExeName);
-    }
-
-    private void CopyApp(string folder)
-    {
-        var target = new FileInfo(Path.Combine(folder, ExeName));
-        var source = new FileInfo(options.ExePath);
-        if (string.Equals(source.FullName, target.FullName, StringComparison.OrdinalIgnoreCase)) return;
-        if (target.Exists && target.Length == source.Length && target.LastWriteTimeUtc == source.LastWriteTimeUtc) return;
-        Directory.CreateDirectory(folder);
-        try
+        var folder = options.InstallFolder;
+        // Windows starts this copy as administrator without asking, so nothing else may be able to change it.
+        void Check(bool isFine)
         {
-            // A running program can't be overwritten, but it can be renamed.
-            var old = target.FullName + ".old";
-            try { File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { old = $"{target.FullName}.{Guid.NewGuid():N}.old"; }
-            if (target.Exists) File.Move(target.FullName, old);
-            try { source.CopyTo(target.FullName); }
-            catch when (File.Exists(old))
-            {
-                File.Delete(target.FullName);
-                File.Move(old, target.FullName);
-                throw;
-            }
-            try { File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (options.ProtectState && !isFine) throw new InvalidOperationException("Other programs can change the folder that Rewind is installed in, so automatic backups weren't switched on.");
         }
-        catch (IOException) when (target.Exists) { } // In use right now; the older copy still works.
+        Directory.CreateDirectory(folder);
+        Check(ProtectedFolder.IsTrusted(folder));
+        if (AppFiles.Missing(options.ExePath) is { Count: > 0 } missing)
+            throw new InvalidOperationException($"Some of Rewind's own files are missing beside it, such as {missing[0]}. Use the whole Rewind folder, not just Rewind.exe.");
+        AppFiles.CopyTo(options.ExePath, folder, options.ProtectState ? ProtectedFolder.IsTrustedFile : null);
+        Check(AppFiles.Beside.Append(AppFiles.Exe).Select(name => Path.Combine(folder, name)).Where(File.Exists).All(ProtectedFolder.IsTrustedFile));
+        return Path.Combine(folder, AppFiles.Exe);
     }
 
     private static string LabelOf(string root)

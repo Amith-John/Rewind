@@ -283,6 +283,7 @@ public sealed class ArchiveTests : IDisposable
     [Fact]
     public void One_unreadable_piece_is_counted_and_the_rest_is_saved()
     {
+        _pc.Repo.Objects = new ObjectStore(Path.Combine(_pc.Repo.Folder, "objects")); // One file for each piece.
         _pc.File("a.txt", "one");
         var first = _pc.Backup();
         _pc.File("a.txt", "two");
@@ -297,6 +298,7 @@ public sealed class ArchiveTests : IDisposable
     [Fact]
     public void A_hole_left_by_a_drive_that_did_not_answer_is_filled_next_time_and_never_replaces_a_whole_backup()
     {
+        _pc.Repo.Objects = new ObjectStore(Path.Combine(_pc.Repo.Folder, "objects")); // One file for each piece.
         _pc.File("a.txt", "morning");
         var morning = _pc.Backup();
         SaveToFile();
@@ -435,6 +437,7 @@ public sealed class EncryptedFolderTests : IDisposable
     [Fact]
     public void Unencrypted_or_swapped_pieces_are_refused()
     {
+        _repo.Objects = new ObjectStore(Path.Combine(_repo.Folder, "objects")) { Key = _key };
         var (one, two) = (_repo.Objects.Put("one"u8), _repo.Objects.Put("two"u8));
         string PathOf(string hash) => Path.Combine(_repo.Folder, "objects", _key.HideName(hash)[..2], _key.HideName(hash));
         File.Copy(PathOf(two), PathOf(one), overwrite: true);

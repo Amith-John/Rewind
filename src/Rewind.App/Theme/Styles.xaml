@@ -6,10 +6,14 @@
     <theme:VisibleWhen x:Key="Hide" Invert="True"/>
     <theme:Caps x:Key="Caps"/>
     <theme:Ordinal x:Key="Ordinal"/>
+    <theme:IsValue x:Key="Is"/>
+    <theme:LessMargin x:Key="LessMargin"/>
 
     <!-- The whole palette. Amber and red are for warnings and errors only. -->
     <SolidColorBrush x:Key="Ground" Color="#0A0A0B"/>
     <SolidColorBrush x:Key="Panel" Color="#141418"/>
+    <!-- A panel through which the background can just be seen -->
+    <SolidColorBrush x:Key="Glass" Color="#DB141418"/>
     <SolidColorBrush x:Key="Hairline" Color="#27272A"/>
     <SolidColorBrush x:Key="Ink" Color="#F4F4F5"/>
     <SolidColorBrush x:Key="QuietInk" Color="#B2B1BA"/>
@@ -21,7 +25,13 @@
 
     <!-- Used wherever a control shows plain text that belongs in capitals. -->
     <DataTemplate x:Key="CapsLabel">
-        <TextBlock Text="{Binding Converter={StaticResource Caps}}"/>
+        <StackPanel Orientation="Horizontal">
+            <!-- Windows will ask for permission first. -->
+            <Path Data="M5,0 L10,2 V6 C10,9 7.5,11 5,12 C2.5,11 0,9 0,6 V2 Z M5,2 V10 C7,9 8.2,8 8.2,6 V3.2 Z" Width="10" Height="12" Margin="0,0,8,0" VerticalAlignment="Center"
+                  Fill="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=ContentPresenter}}"
+                  Visibility="{Binding (theme:Shield.Shows), RelativeSource={RelativeSource AncestorType=ButtonBase}, Converter={StaticResource Show}}"/>
+            <TextBlock Text="{Binding Converter={StaticResource Caps}}"/>
+        </StackPanel>
     </DataTemplate>
 
     <Style x:Key="Body" TargetType="TextBlock">
@@ -52,8 +62,10 @@
 
     <!-- Buttons -->
     <Style TargetType="Button">
+        <!-- Most pages have buttons in the strip that moves the window. Without this, Windows takes a click there for dragging. -->
+        <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
         <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Background" Value="{StaticResource Ground}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="Padding" Value="14,6"/>
@@ -171,6 +183,7 @@
                             <Path Canvas.Top="2" Fill="{StaticResource Violet}" Data="{StaticResource Mark}"/>
                             <Path Fill="{StaticResource Ink}" Data="{StaticResource Mark}"/>
                         </Canvas>
+                        <TextBlock DockPanel.Dock="Left" Text="REWIND" FontWeight="Bold" VerticalAlignment="Center" Margin="10,0,0,0"/>
                         <ContentPresenter HorizontalAlignment="Right" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"/>
                     </DockPanel>
                 </ControlTemplate>
@@ -321,7 +334,91 @@
         </Setter>
     </Style>
 
+    <!-- Right-click menus. A menu with words as its Tag shows them as a heading. -->
+    <Style TargetType="ContextMenu">
+        <Setter Property="FontFamily" Value="{StaticResource Mono}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="UseLayoutRounding" Value="True"/>
+        <!-- A centred text box would otherwise centre the words of its menu. -->
+        <Setter Property="TextBlock.TextAlignment" Value="Left"/>
+        <Setter Property="HasDropShadow" Value="False"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Background="{StaticResource Ground}" BorderBrush="{StaticResource Outline}" BorderThickness="1" MinWidth="220">
+                        <StackPanel>
+                            <StackPanel x:Name="Head">
+                                <theme:PixelText Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" CellSize="2" Margin="14,10,14,8"/>
+                                <Border Height="1" Background="{StaticResource Hairline}"/>
+                            </StackPanel>
+                            <StackPanel IsItemsHost="True" Margin="0,4" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </StackPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Tag" Value="{x:Null}">
+                            <Setter TargetName="Head" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="Face" Height="32" Padding="14,0" Background="Transparent">
+                        <DockPanel>
+                            <TextBlock x:Name="Keys" DockPanel.Dock="Right" Text="{TemplateBinding InputGestureText}" Foreground="{StaticResource QuietInk}"
+                                       Margin="24,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="Words" Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Caps}}"
+                                       Foreground="{TemplateBinding Foreground}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsHighlighted" Value="True"/>
+                                <Condition Property="IsEnabled" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Face" Property="Background" Value="{StaticResource Violet}"/>
+                            <Setter TargetName="Words" Property="Foreground" Value="{StaticResource Ground}"/>
+                            <Setter TargetName="Keys" Property="Foreground" Value="{StaticResource Ground}"/>
+                        </MultiTrigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Separator">
+                    <Border Height="1" Margin="0,4" Background="{StaticResource Hairline}"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- The menu of a text field. WPF's own does not take the look above. Each choice acts on the field it was opened on. -->
+    <ContextMenu x:Key="EditMenu">
+        <MenuItem Command="ApplicationCommands.Cut" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+        <MenuItem Command="ApplicationCommands.Copy" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+        <MenuItem Command="ApplicationCommands.Paste" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+    </ContextMenu>
+
     <Style TargetType="TextBox">
+        <Setter Property="ContextMenu" Value="{StaticResource EditMenu}"/>
         <Setter Property="Foreground" Value="{StaticResource Ink}"/>
         <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
         <Setter Property="SelectionBrush" Value="{StaticResource Violet}"/>
@@ -342,6 +439,7 @@
         </Setter>
     </Style>
     <Style TargetType="PasswordBox">
+        <Setter Property="ContextMenu" Value="{StaticResource EditMenu}"/>
         <Setter Property="Foreground" Value="{StaticResource Ink}"/>
         <Setter Property="CaretBrush" Value="{StaticResource Ink}"/>
         <Setter Property="SelectionBrush" Value="{StaticResource Violet}"/>
@@ -646,7 +744,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="TabControl">
                     <DockPanel KeyboardNavigation.TabNavigation="Local">
-                        <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1">
+                        <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1">
                             <DockPanel>
                                 <TabPanel DockPanel.Dock="Left" IsItemsHost="True" KeyboardNavigation.TabIndex="1"/>
                                 <TextBlock Text="{TemplateBinding Tag}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="16,0,10,0"
@@ -673,7 +771,7 @@
                     <Border x:Name="Face" Background="Transparent" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,1,0">
                         <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" Padding="12,7">
                             <TextBlock x:Name="Words" Foreground="{TemplateBinding Foreground}">
-                                <Run Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/> / <Run Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay, Converter={StaticResource Caps}}"/>
+                                <Run Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/> / <Run Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay, Converter={StaticResource Caps}}"/><Run Text="  "/><Run FontSize="11" FontWeight="Normal" Text="{Binding (theme:Note.Text), RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/>
                             </TextBlock>
                         </Border>
                     </Border>
@@ -753,6 +851,130 @@
         <Setter Property="Background" Value="{StaticResource Ground}"/>
         <Setter Property="BorderBrush" Value="{StaticResource Outline}"/>
         <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+
+    <!-- The panels of the home page and the settings -->
+    <Style x:Key="Box" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource Glass}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Hairline}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="15,10"/>
+    </Style>
+    <Style x:Key="Caption" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource QuietInk}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style x:Key="Figure" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style x:Key="FactName" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource QuietInk}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style x:Key="Fact" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="DockPanel.Dock" Value="Right"/>
+    </Style>
+    <Style x:Key="Legend" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource QuietInk}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="Margin" Value="6,0,14,0"/>
+    </Style>
+
+    <!-- One of a row of choices, drawn as a button that stays pressed -->
+    <Style x:Key="Choice" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Margin" Value="0,0,-1,8"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid>
+                        <Border x:Name="Face" Background="{StaticResource Ground}" BorderBrush="{StaticResource Outline}" BorderThickness="1"/>
+                        <TextBlock x:Name="Words" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Caps}}"
+                                   Foreground="{TemplateBinding Foreground}" Margin="16,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border x:Name="Ring" BorderThickness="2" BorderBrush="{StaticResource Violet}" Visibility="Collapsed"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Violet}"/></Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="{StaticResource Ink}"/>
+                            <Setter TargetName="Words" Property="Foreground" Value="{StaticResource Ground}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Visibility" Value="Visible"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A backup in the list of dates -->
+    <Style x:Key="DateRow" TargetType="ListBoxItem">
+        <Setter Property="AutomationProperties.Name" Value="{Binding Spoken}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Face" Height="24" Background="Transparent" BorderBrush="Transparent" BorderThickness="3,0,0,0" Padding="11,0,14,0">
+                        <DockPanel>
+                            <TextBlock x:Name="Day" Text="{Binding Day}" Width="96" VerticalAlignment="Center" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" VerticalAlignment="Center" Foreground="{StaticResource QuietInk}"/>
+                            <TextBlock Text="{Binding Time}" VerticalAlignment="Center" Foreground="{StaticResource QuietInk}"/>
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{StaticResource Hairline}"/></Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="#1E1B2B"/>
+                            <Setter TargetName="Face" Property="BorderBrush" Value="{StaticResource Violet}"/>
+                            <Setter TargetName="Day" Property="FontWeight" Value="Bold"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Day" Property="Foreground" Value="{StaticResource Violet}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A section in the list beside the settings -->
+    <Style x:Key="SectionRow" TargetType="ListBoxItem">
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="{StaticResource QuietInk}"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Face" Height="44" Background="Transparent" BorderBrush="{StaticResource Hairline}" BorderThickness="0,0,0,1">
+                        <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" Padding="12,0">
+                            <TextBlock FontWeight="Bold" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"
+                                       Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Caps}}"/>
+                        </Border>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Violet}"/></Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="{StaticResource Ink}"/>
+                            <Setter Property="Foreground" Value="{StaticResource Ground}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource Violet}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- The arrows that step through time: stair-step chevrons -->

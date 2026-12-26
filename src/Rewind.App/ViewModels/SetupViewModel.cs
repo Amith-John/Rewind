@@ -55,13 +55,52 @@ public sealed class SetupViewModel : PageViewModel
         Mode = mode;
         RefreshCommand = new AsyncCommand(() => FillAsync(Selected?.Path));
         ContinueCommand = new AsyncCommand(ContinueAsync, () => _checked && Selected is { Reason: null } && !IsBusy && (Schedule.EveryHours is not null || !IsChoosingForBackup));
-        Schedule.PropertyChanged += (_, _) => ContinueCommand.Refresh();
+        Schedule.PropertyChanged += (_, _) =>
+        {
+            ContinueCommand.Refresh();
+            Raise(nameof(NextText));
+        };
+        ChooseAnotherCommand = new RelayCommand(() => IsChoosing = !IsChoosing, () => !Main.Job.IsRunning);
         BackCommand = new AsyncCommand(main.ShowHomeAsync);
         ChooseFolderCommand = new RelayCommand(ChooseFolder);
         OpenFileCommand = new RelayCommand(OpenFile);
         AddFolderCommand = new RelayCommand(AddFolder);
         RemoveFolderCommand = new RelayCommand(folder => ExtraFolders.Remove((string)folder!));
     }
+
+    private bool _isChoosing;
+    private Overview _drive = new();
+    private DateTime? _last;
+
+    /// <summary>The drive in use, for Settings.</summary>
+    public Overview Drive { get => _drive; private set => Set(ref _drive, value); }
+    /// <summary>True while the list of other drives is open.</summary>
+    public bool IsChoosing { get => _isChoosing; private set => Set(ref _isChoosing, value); }
+    public RelayCommand ChooseAnotherCommand { get; }
+    public string Standing => Main.Job.IsRunning ? "A backup is running. You can still look around and change things." : "Changes count once you press Save.";
+    public string? WhyNoChoice => Main.Job.IsRunning ? "Available after this backup" : null;
+    public string NextText
+    {
+        get
+        {
+            if (Schedule.EveryHours is not > 0 and var none) return none == 0 ? "Rewind makes no backups by itself." : "";
+            if (_last is not { } last) return "The first one starts by itself.";
+            var next = last + TimeSpan.FromHours(Schedule.EveryHours!.Value);
+            return next <= Host.UtcNow ? "The next one is due now." : $"Next one: {Words.DateLabel(Host.Local(next), Host.LocalNow, Host.Culture)}";
+        }
+    }
+
+    public override Task JobChangedAsync(string? outcome)
+    {
+        if (Main.Job.IsRunning) IsChoosing = false;
+        ChooseAnotherCommand.Refresh();
+        Raise(nameof(Standing));
+        Raise(nameof(WhyNoChoice));
+        return base.JobChangedAsync(outcome);
+    }
+
+    /// <summary>For the small shield on the button.</summary>
+    public bool Asks => Host.Service.AsksFirst && IsChoosingForBackup;
 
     public SetupMode Mode { get; }
     public bool IsChoosingForBackup => Mode != SetupMode.Restore;
@@ -145,6 +184,8 @@ public sealed class SetupViewModel : PageViewModel
             {
                 var status = await Task.Run(Host.Service.Status);
                 current = status.Destination;
+                _last = status.LastBackupUtc;
+                Drive = Overview.Make(Host, status, await Task.Run(Host.Service.History), [], null, false);
                 Schedule.EveryHours = status.EveryHours;
                 foreach (var folder in Host.Folders.Load()) ExtraFolders.Add(folder);
             });
@@ -272,7 +313,7 @@ public sealed class SetupViewModel : PageViewModel
                 return;
             }
             finished = await Main.WithPasswordAsync(_place.Backups == BackupsHere.NeedsPassword,
-                password => Host.Service.SetUp(path, folders, everyHours, copy, password, newKey));
+                password => Host.Service.SetUp(path, folders, everyHours, copy, password, newKey, Main.Job.IsRunning));
             if (!finished) return;
             Main.RestoreOnly = false;
             await Task.Run(() => Host.Folders.Save(folders));

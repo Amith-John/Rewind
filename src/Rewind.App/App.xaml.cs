@@ -15,13 +15,23 @@ namespace Rewind.App;
 public partial class App : Application
 {
     /// <summary>The one place the engine is made. The real service is plugged in here.</summary>
-    internal static Func<IRewindService> CreateService = () => new RewindService(new RewindOptions());
+    internal static Func<RewindService, IRewindService> CreateService = real =>
+        new RewindOptions().IsElevated ? real : new WindowService(real, WindowService.StartHelper);
 
     private SingleInstance? _instance;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is [WindowService.HelperArgument, var pipe])
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            // Without the window at the other end there is nobody to tell.
+            try { await WindowService.HelpAsync(pipe); }
+            catch (Exception problem) when (problem is System.IO.IOException or TimeoutException or UnauthorizedAccessException) { }
+            Shutdown();
+            return;
+        }
         // "--scheduled" is what the first version told Windows to run.
         if (e.Args.Contains("--background") || e.Args.Contains("--scheduled"))
         {
@@ -30,6 +40,8 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        // Opened from the icon near the clock, this would otherwise be as slow as the scheduled app.
+        Rewind.Core.Service.DrivePriority.UseNormal();
         var options = LaunchOptions.Parse(e.Args);
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         DispatcherUnhandledException += OnUnhandled;
@@ -43,7 +55,13 @@ public partial class App : Application
 
         if (options.Screenshot is null)
         {
-            _instance = SingleInstance.Claim(options.Demo ? "Rewind.Demo" : "Rewind");
+            try { _instance = SingleInstance.Claim(options.Demo ? "Rewind.Demo" : "Rewind"); }
+            catch (UnauthorizedAccessException)
+            {
+                MessageBox.Show("An older Rewind window is still open. Close it, then open Rewind again.", "Rewind", MessageBoxButton.OK, MessageBoxImage.Information);
+                Shutdown();
+                return;
+            }
             if (_instance is null)
             {
                 if (options.File is not null)
@@ -70,12 +88,19 @@ public partial class App : Application
             return;
         }
 
-        var service = options.Demo
+        var real = options.Demo ? null : new RewindService(new RewindOptions());
+        // Only an administrator can get at the key of encrypted backups, so there the whole window needs the rights.
+        if (real is not null && options.File is null && !Environment.GetCommandLineArgs().Contains(Again) && await Task.Run(real.IsKeyOutOfReach) && OpenAgainAsAdministrator())
+        {
+            Shutdown();
+            return;
+        }
+        IRewindService service = options.Demo
             ? new DemoService(options.Screenshot is null ? 120 : options.Busy ? 100 : 5, options.Page is not (null or "welcome"), options.Interrupted,
                 options.Page == "disconnected")
-            : CreateService();
+            : CreateService(real!);
         var host = new Host(service, new Dialogs(), TimeProvider.System,
-            service is RewindService real ? new ServiceFolderMemory(real) : new ForgetfulFolderMemory(), CultureInfo.CurrentCulture);
+            real is not null ? new ServiceFolderMemory(real) : new ForgetfulFolderMemory(), CultureInfo.CurrentCulture);
         if (options.Page is { } small && SmallWindows.Make(small) is { } alone)
         {
             MainWindow = alone;
@@ -110,6 +135,26 @@ public partial class App : Application
         {
             await SaveScreenshotAsync(window, options.Screenshot, options.Scale);
             Shutdown();
+        }
+    }
+
+    private const string Again = "--again";
+
+    /// <summary>False when the person said No. Then this window goes on without the key and says so.</summary>
+    private bool OpenAgainAsAdministrator()
+    {
+        // Or the new window would find this one and step back.
+        _instance?.Dispose();
+        _instance = null;
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, Again) { UseShellExecute = true, Verb = "runas" })?.Dispose();
+            return true;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            _instance = SingleInstance.Claim("Rewind");
+            return false;
         }
     }
 

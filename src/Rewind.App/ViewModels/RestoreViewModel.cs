@@ -25,6 +25,9 @@ public sealed class RestoreViewModel : PageViewModel
         BackCommand = new AsyncCommand(main.ShowHomeAsync, () => !IsRestoring);
     }
 
+    /// <summary>For the small shield on the button.</summary>
+    public bool Asks => Host.Service.AsksFirst;
+
     public RestoreSelection Selection { get; }
     public AsyncCommand RestoreCommand { get; }
     public RelayCommand CancelCommand { get; }
@@ -139,7 +142,7 @@ public sealed class RestoreViewModel : PageViewModel
         _cancel = null;
         SetRestoring(false);
         // A stopped restore still shows the report page, which is where it can be undone.
-        if (done || stopped) await Main.ShowReportAsync(report ?? new RestoreReport(), stopped);
+        if (done || (stopped && Message is null)) await Main.ShowReportAsync(report ?? new RestoreReport(), stopped);
     }
 
     private void SetRestoring(bool restoring)

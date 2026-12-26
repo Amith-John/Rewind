@@ -5,7 +5,7 @@
              Focusable="False">
     <DockPanel>
         <ContentControl DockPanel.Dock="Top" Style="{StaticResource TopBar}">
-            <Button Content="Undo this restore" Command="{Binding UndoCommand}" Style="{StaticResource Cell}"/>
+            <Button Content="Undo this restore" Command="{Binding UndoCommand}" theme:Shield.Shows="{Binding Asks, Mode=OneWay}" Style="{StaticResource Cell}"/>
         </ContentControl>
         <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Hairline}" Padding="32,14">
             <StackPanel MaxWidth="760">

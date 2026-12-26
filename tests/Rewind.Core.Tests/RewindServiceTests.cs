@@ -40,7 +40,7 @@ public sealed class RewindServiceTests : IDisposable
             WingetPath = "winget",
             ProtectState = false,
             // Tests must never close the real background app.
-            Background = new BackgroundSignal("Rewind.Tests." + Guid.NewGuid().ToString("N")),
+            Background = new BackgroundSignal("Rewind.Tests." + Guid.NewGuid().ToString("N")), News = new Rewind.Core.Service.BackupNews("Rewind.Tests." + Guid.NewGuid().ToString("N")),
         };
         _service = new RewindService(_options);
     }
@@ -185,6 +185,96 @@ public sealed class RewindServiceTests : IDisposable
         }
         finally { old.Kill(); old.WaitForExit(); }
     }
+
+    [Fact]
+    public void Automatic_backups_by_an_older_build_are_noticed_and_a_newer_one_is_not_replaced()
+    {
+        Assert.False(_service.IsAutomaticOlder());
+        SetUp(24);
+        Assert.False(_service.IsAutomaticOlder());
+        var installed = Path.Combine(_options.InstallFolder, "Rewind.exe");
+        File.SetLastWriteTimeUtc(installed, File.GetLastWriteTimeUtc(_options.ExePath).AddDays(-1));
+        Assert.True(_service.IsAutomaticOlder());
+        Assert.False(_service.AskForBackup());
+        var runs = _winget.Installs.Count;
+        _service.WakeBackground(); // An older one couldn't read the new backups.
+        Assert.Equal(runs, _winget.Installs.Count);
+        File.SetLastWriteTimeUtc(installed, File.GetLastWriteTimeUtc(_options.ExePath).AddDays(1));
+        Assert.False(_service.IsAutomaticOlder());
+        _service.WakeBackground();
+        Assert.Contains(_winget.Installs.Skip(runs), line => line.StartsWith("/Run"));
+    }
+
+    [Fact]
+    public void App_sizes_add_up_to_the_files_that_belong_to_apps()
+    {
+        _winget.Installed.Clear();
+        _winget.Installed.Add("Discord.Discord");
+        _pc.File(@"AppData\Roaming\discord\deep\er\cache.txt", "12345");
+        SetUp();
+        var id = BackUp();
+        var share = Assert.Single(_service.AppSizes(id));
+        Assert.Equal([_service.Details(id).Apps.Single().Name], share.Apps);
+        Assert.Equal(13, share.Bytes);
+    }
+
+    [Fact]
+    public void This_pc_remembers_its_backups_while_the_drive_is_away()
+    {
+        SetUp();
+        _pc.File("a.txt", "12345");
+        var id = BackUp();
+        var known = _service.MeasureBackups()!;
+        Assert.True(known.BackupBytes > 0);
+        Assert.Equal((id, _service.Details(id).FileCount), (known.Backups[0].Id, known.Backups[0].Files!.Value));
+        Assert.True(known.Backups[0].NewBytes >= 5);
+        Assert.NotNull(known.Backups[0].Seconds);
+
+        Directory.Move(_pc.Drive, _pc.Drive + "-away");
+        var away = new RewindService(_options).History()!;
+        Assert.Equal(known.Backups, away.Backups);
+        Assert.Equal((known.BackupBytes, known.Place), (away.BackupBytes, away.Place));
+        Assert.DoesNotContain("a.txt", File.ReadAllText(Path.Combine(_options.StateFolder, "history.json")));
+        Directory.Move(_pc.Drive + "-away", _pc.Drive);
+    }
+
+    [Fact]
+    public void Settings_saved_during_a_backup_leave_the_background_app_alone()
+    {
+        SetUp(24);
+        var stopped = false;
+        using var running = _options.Background.Claim(() => stopped = true);
+        _service.SetUp(_pc.Drive, [], 6, duringBackup: true);
+        Assert.Equal(6, _service.Status().EveryHours);
+        _service.SetUp(_pc.Drive, [], 0, duringBackup: true);
+        Assert.Equal(0, _service.Status().EveryHours);
+        Assert.False(stopped);
+
+        var other = _pc.Temp.Folder("other drive");
+        Assert.Throws<InvalidOperationException>(() => _service.SetUp(other, [], 6, duringBackup: true));
+        Assert.Equal(_pc.Drive, _service.Status().Destination);
+    }
+
+    [Fact]
+    public void A_backup_can_be_followed_and_stopped_from_another_window()
+    {
+        SetUp();
+        _pc.File("a.txt");
+        var window = new RewindService(_options);
+        BackupPhase? seen = null;
+        Assert.ThrowsAny<OperationCanceledException>(() => _service.BackUpNow(new Each(_ =>
+        {
+            Assert.Null(_service.BackupElsewhere());
+            seen ??= window.BackupElsewhere()?.Phase;
+            window.StopBackupElsewhere();
+            Thread.Sleep(200);
+        }), default));
+        Assert.Equal(BackupPhase.Preparing, seen);
+        Assert.Null(window.BackupElsewhere());
+        Assert.Empty(_service.Timeline());
+    }
+
+    private sealed class Each(Action<BackupProgress> run) : IProgress<BackupProgress> { public void Report(BackupProgress value) => run(value); }
 
     // ---- Encryption and files
 

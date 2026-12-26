@@ -13,9 +13,9 @@ public sealed class DamagedSnapshotException(string id, Exception inner) : Excep
 public sealed class Repository : IBackupSource
 {
     public const string FolderName = "Rewind Backups";
-    public const int FormatVersion = 2;
-    /// <summary>Unencrypted backups haven't changed, so older versions can still read them.</summary>
-    private const int UnencryptedVersion = 1;
+    public const int FormatVersion = 3;
+    /// <summary>Without packs nothing has changed, so older versions can still read those backups.</summary>
+    private const int UnencryptedVersion = 1, EncryptedVersion = 2;
     private const string IdFormat = "yyyy-MM-dd'T'HHmmss'Z'";
     private const string Extension = ".json.gz";
 
@@ -24,14 +24,16 @@ public sealed class Repository : IBackupSource
 
     private ObjectStore? _objects;
     private BackupKey? _key;
+    private int _version;
 
-    private Repository(string destination, Guid id, KeyInfo? keyInfo)
+    private Repository(string destination, Guid id, KeyInfo? keyInfo, int version = UnencryptedVersion)
     {
+        _version = Math.Max(version, keyInfo is null ? UnencryptedVersion : EncryptedVersion);
         Id = id;
         KeyInfo = keyInfo;
         Folder = FolderIn(destination);
-        if (keyInfo is null) _objects = new ObjectStore(Path.Combine(Folder, "objects"));
         Space = () => DriveSpace.Of(Folder);
+        if (keyInfo is null) _objects = NewStore(null);
     }
 
     public Guid Id { get; }
@@ -55,7 +57,19 @@ public sealed class Repository : IBackupSource
     public void UseKey(BackupKey key)
     {
         _key = key;
-        _objects = new ObjectStore(Path.Combine(Folder, "objects")) { Key = key };
+        _objects = NewStore(key);
+    }
+
+    private ObjectStore NewStore(BackupKey? key)
+    {
+        var store = new ObjectStore(Path.Combine(Folder, "objects")) { Key = key, UsePacks = true };
+        store.Packs.Free = () => Space().Free;
+        store.Packs.BeforeFirst = () =>
+        {
+            _version = FormatVersion;
+            WriteInfo();
+        };
+        return store;
     }
 
     public bool IsReachable => File.Exists(Path.Combine(Folder, "repo.json"));
@@ -91,7 +105,7 @@ public sealed class Repository : IBackupSource
     /// <summary>Writes the information file and its copy, unless they are right already.</summary>
     private void WriteInfo()
     {
-        var info = JsonSerializer.SerializeToUtf8Bytes(new Info(Id, IsEncrypted ? FormatVersion : UnencryptedVersion, KeyInfo));
+        var info = JsonSerializer.SerializeToUtf8Bytes(new Info(Id, _version, KeyInfo));
         foreach (var path in new[] { CopyName, "repo.json" }.Select(name => Path.Combine(Folder, name)))
         {
             try { if (File.ReadAllBytes(path).AsSpan().SequenceEqual(info)) continue; }
@@ -134,7 +148,7 @@ public sealed class Repository : IBackupSource
             try { return JsonSerializer.Deserialize<Info>(File.ReadAllBytes(path)) is { } read && read.Id != Guid.Empty ? read : throw new JsonException("Empty."); }
             catch (JsonException e) when (Path.GetFileName(path) == CopyName) { throw new InvalidDataException("The backup folder's information file is damaged.", e); }
         }
-        return info.FormatVersion > FormatVersion ? throw new NewerFormatException() : new Repository(destination, info.Id, info.Lock);
+        return info.FormatVersion > FormatVersion ? throw new NewerFormatException() : new Repository(destination, info.Id, info.Lock, info.FormatVersion);
     }
 
     /// <summary>A backup's name: its time, then the PC it came from, so several PCs can share a drive.</summary>
@@ -158,6 +172,8 @@ public sealed class Repository : IBackupSource
     public void Save(Snapshot snapshot)
     {
         if (IsLocked) throw new LockedBackupException();
+        // A record must never name pieces that aren't safely on the drive.
+        Objects.Packs.FinishWriting();
         Directory.CreateDirectory(Snapshots);
         WriteThenRename(PathOf(snapshot.Id), stream => stream.Write(Pack(snapshot, _key)));
     }
@@ -221,6 +237,7 @@ public sealed class Repository : IBackupSource
     public void BeginWriting()
     {
         if (!IsStillThere()) throw new IOException("Another backup drive is connected now.");
+        if (Objects.Packs.HasAny) _version = FormatVersion;
         // Backups made by the first version have only one of these, and either may have gone bad since.
         WriteInfo();
         using var file = new FileStream(Unfinished, FileMode.Create, FileAccess.Write);

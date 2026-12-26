@@ -5,7 +5,14 @@ using Rewind.Core.Service;
 
 namespace Rewind.App.ViewModels;
 
-public sealed record DateEntry(string Id, string Label, string Ago);
+public sealed record DateEntry(string Id, string Label, string Ago)
+{
+    public string Day { get; init; } = "";
+    public string Time { get; init; } = "";
+    /// <summary>How much was new, or a dash.</summary>
+    public string Size { get; init; } = "-";
+    public string Spoken => $"{Label}, {Ago}" + (Size == "-" ? "" : $", {Size} new");
+}
 
 /// <summary>One line in the list of apps. "Support components" stands for all the runtimes at once.</summary>
 public sealed class AppRow(string name, string? version, string action, string? hint, IReadOnlyList<AppInBackup> members) : ObservableObject
@@ -15,11 +22,22 @@ public sealed class AppRow(string name, string? version, string action, string? 
     public string Name { get; } = name;
     public string? Version { get; } = version;
     public string Action { get; } = action;
-    public string? Hint { get; } = hint;
+    private string? _hint = hint;
+    private string _size = "";
+    public string? Hint { get => _hint; private set => Set(ref _hint, value); }
     public IReadOnlyList<AppInBackup> Members { get; } = members;
     public bool CanTick => Members.Any(app => app.CanInstall || app.HasSettings);
     public bool IsTicked { get => _isTicked; set => Set(ref _isTicked, value); }
     public string Spoken => $"{Name}: {Action}";
+    /// <summary>What it takes up in this backup. Empty until that was worked out.</summary>
+    public string Size { get => _size; private set => Set(ref _size, value); }
+
+    public void ShowSize(string? size)
+    {
+        Size = size ?? "-";
+        if (size is null && Hint is null)
+            Hint = Members.Any(app => app.HasSettings) ? "Only a few Windows registry settings are stored." : "Nothing is stored for this. It will be downloaded again.";
+    }
 }
 
 public sealed class PreferenceRow(string name) : ObservableObject

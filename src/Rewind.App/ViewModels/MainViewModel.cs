@@ -6,13 +6,51 @@ using Rewind.Core.Storage;
 namespace Rewind.App.ViewModels;
 
 /// <summary>Holds the page being shown and moves between pages.</summary>
-public sealed class MainViewModel(Host host) : ObservableObject
+public sealed class MainViewModel : ObservableObject
 {
     private PageViewModel? _current;
 
-    public Host Host { get; } = host;
+    public MainViewModel(Host host)
+    {
+        Host = host;
+        Job = new BackupJob(host);
+        HomeCommand = new AsyncCommand(ShowHomeAsync);
+        Job.Changed += outcome =>
+        {
+            Raise(nameof(ShowsStrip));
+            Reacting = Current?.JobChangedAsync(outcome) ?? Task.CompletedTask;
+        };
+    }
 
-    public PageViewModel? Current { get => _current; private set => Set(ref _current, value); }
+    public Host Host { get; }
+
+    /// <summary>The backup that is running, whichever page is open.</summary>
+    public BackupJob Job { get; }
+
+    /// <summary>The page's answer to the start or end of a backup, so callers can wait for it.</summary>
+    public Task Reacting { get; private set; } = Task.CompletedTask;
+
+    /// <summary>What to ask before closing the window, or null when closing is harmless.</summary>
+    public string? CloseQuestion => Job.CloseQuestion ?? Current?.CloseQuestion;
+
+    public async Task StopAsync()
+    {
+        await Job.StopAsync();
+        if (Current is { } page) await page.StopAsync();
+    }
+
+    public PageViewModel? Current
+    {
+        get => _current;
+        private set
+        {
+            if (Set(ref _current, value)) Raise(nameof(ShowsStrip));
+        }
+    }
+
+    /// <summary>The home page has the large view instead.</summary>
+    public bool ShowsStrip => Job.IsRunning && Current is not TimelineViewModel;
+    public AsyncCommand HomeCommand { get; }
 
     /// <summary>True after opening backups only to restore from them, on a PC that isn't set up.</summary>
     public bool RestoreOnly { get; set; }

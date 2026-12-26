@@ -33,8 +33,11 @@ public sealed class DemoService : IRewindService
                 recent, today.AddDays(-1).AddHours(9.5), today.AddDays(-2).AddHours(14).AddMinutes(5),
                 today.AddDays(-3).AddHours(20), today.AddDays(-10).AddHours(11), today.AddDays(-17).AddHours(18),
                 today.AddDays(-45).AddHours(10), today.AddDays(-400).AddHours(16),
-            }.Select(time => time.ToUniversalTime()),
+            }.Concat(Enumerable.Range(4, 70).Where(day => day % 7 is not (1 or 4) && day % 10 != 0).Select(day => today.AddDays(-day).AddHours(11.5)))
+                .Select(time => time.ToUniversalTime()),
         ];
+        // The drive has been away for a few days.
+        if (disconnected) _backups.RemoveAll(time => time > DateTime.UtcNow.AddDays(-3));
         if (interrupted)
             _unfinished = new RestoreSelection(IdFor(_backups[1]), ["Discord", "Steam"], ["Discord", "Steam"],
                 [@"%USERPROFILE%\Documents"], [], OverwriteRule.KeepNewer, true);
@@ -67,11 +70,14 @@ public sealed class DemoService : IRewindService
     public NewKey MakeKey(string password) => NewKey.Make(password) with { RecoveryKey = PretendRecoveryKey };
     public string? UnfinishedNeeds() => null;
 
-    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, Rewind.Core.Schedule.CopyChoices? copies = null, string? password = null, NewKey? newKey = null)
+    public void SetUp(string destination, IReadOnlyList<string> extraFolders, int everyHours, Rewind.Core.Schedule.CopyChoices? copies = null, string? password = null, NewKey? newKey = null, bool duringBackup = false)
     {
         Pause(3);
         (_destination, _everyHours) = (destination, everyHours);
     }
+
+    // As on a real PC where Rewind near the clock isn't running.
+    public bool AsksFirst => true;
 
     public PlaceInfo Inspect(string place) => new(place is @"E:\" || (_file is not null && place == _file) ? BackupsHere.Open : BackupsHere.None, false);
     public void CheckPassword(string file, string password) { }
@@ -92,6 +98,11 @@ public sealed class DemoService : IRewindService
             new("Paint Studio", @"C:\Program Files\Paint Studio", 1_240_000_000, false, "It runs a background service, so a copy may not work.")];
     }
 
+    private static readonly long[] New = [3482 * MB, 1229 * MB, 860 * MB, 3480 * MB, 2150 * MB, 5837 * MB, 940 * MB, 720 * MB];
+
+    public HistoryInfo? History() => _destination is null ? null : new(Guid.Empty, "Sam's Backup", _destination, 1433 * GB, 1863 * GB, DateTime.UtcNow.AddDays(_disconnected ? -3 : 0), 286 * GB, null,
+        [.. _backups.OrderDescending().Select((time, at) => new BackupNote(IdFor(time), New[at % New.Length], 42 + at * 7, 48_210 - at * 90, 34, 12))]);
+
     public void OpenBackups(string destination, string? password = null)
     {
         Pause(3);
@@ -106,7 +117,14 @@ public sealed class DemoService : IRewindService
 
     private void Pretend(IProgress<BackupProgress> progress, CancellationToken cancel)
     {
-        progress.Report(new BackupProgress(0, 0, "Looking through your files..."));
+        var started = DateTime.UtcNow;
+        foreach (var (step, count) in new[] { ("Listing your apps", 0), ("Reading the list of saved pieces", 125_000) })
+        {
+            progress.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Preparing, Step = step, FilesDone = count, StartedUtc = started });
+            cancel.WaitHandle.WaitOne(_step * 6);
+            cancel.ThrowIfCancellationRequested();
+        }
+        progress.Report(new BackupProgress(0, 0, "") { Phase = BackupPhase.Scanning, FilesDone = 8_214, StartedUtc = started });
         cancel.WaitHandle.WaitOne(_step * 10);
         cancel.ThrowIfCancellationRequested();
         string[] files =
@@ -117,7 +135,7 @@ public sealed class DemoService : IRewindService
         const long total = 3200 * MB;
         for (var i = 0; i <= 40; i++)
         {
-            progress.Report(new BackupProgress(total * i / 40, total, files[i / 7]));
+            progress.Report(new BackupProgress(total * i / 40, total, files[i / 7]) { FilesDone = 9_069 * i / 40, FilesTotal = 9_069, StartedUtc = started });
             cancel.WaitHandle.WaitOne(_step * 2);
             cancel.ThrowIfCancellationRequested();
         }
@@ -157,8 +175,14 @@ public sealed class DemoService : IRewindService
         [
             .. Enumerable.Range(1, 12).Select(i => new SkippedItem($@"C:\Users\Sam\Documents\Accounts\ledger {i}.xlsx",
                 i % 3 == 0 ? "Windows didn't allow this file to be read" : "In use by another app")),
-        ]);
+        ]) { FileCount = 48_210 };
     }
+
+    public IReadOnlyList<AppShare> AppSizes(string snapshotId) =>
+    [
+        new(["Discord"], 412 * MB), new(["Google Chrome"], 1843 * MB), new(["Microsoft Office 2024"], 38 * MB), new(["OBS Studio"], 64 * MB), new(["Spotify"], 220 * MB),
+        new(["Steam"], 1126 * MB), new(["Visual Studio Code"], 640 * MB), new(["VLC media player"], 2 * MB), new(["Wallpaper Engine"], 5427 * MB),
+    ];
 
     private static AppInBackup App(string name, string version, bool install = true, bool settings = true, bool guess = false,
         bool runtime = false, string? howTo = null) => new(name, version, install, settings, guess, runtime, howTo);
